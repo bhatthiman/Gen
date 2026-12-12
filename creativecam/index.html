@@ -1,0 +1,2326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Creative Camera</title>
+  <style>
+    /* =========================================================================
+       Ultra-Compact Dark Mobile HUD Design Tokens (>85% Viewfinder)
+       ========================================================================= */
+    :root {
+      --bg: #070709;
+      --hud: rgba(12, 12, 16, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.28);
+      --blue: #3b82f6;
+      --purple: #8b5cf6;
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-full: 9999px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 11px;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    /* Hidden 4K Sensor Video Feed */
+    #sourceVideo {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    /* Fullscreen Live Viewfinder */
+    #viewfinderWrap {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      z-index: 1;
+      overflow: hidden;
+    }
+
+    #viewfinderCanvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Subtle Flash Pulse Overlay for Strobo Shots */
+    #flashOverlay {
+      position: fixed;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 15;
+      transition: opacity 90ms ease-out;
+    }
+
+    /* Tap-to-Focus / Tap-to-Pivot Crosshair Ring (Burst & Spin Modes) */
+    #focusReticle {
+      position: fixed;
+      width: 44px;
+      height: 44px;
+      margin-left: -22px;
+      margin-top: -22px;
+      border: 1.5px solid rgba(52, 211, 153, 0.9);
+      color: rgba(52, 211, 153, 0.9);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 12;
+      display: none;
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+    }
+
+    #focusReticle.spin-pivot {
+      border-color: rgba(167, 139, 250, 0.95);
+      color: rgba(167, 139, 250, 0.95);
+    }
+
+    #focusReticle::before,
+    #focusReticle::after {
+      content: "";
+      position: absolute;
+      background: currentColor;
+    }
+
+    #focusReticle::before {
+      left: 50%;
+      top: 13px;
+      bottom: 13px;
+      width: 1.5px;
+      transform: translateX(-50%);
+    }
+
+    #focusReticle::after {
+      top: 50%;
+      left: 13px;
+      right: 13px;
+      height: 1.5px;
+      transform: translateY(-50%);
+    }
+
+    /* =========================================================================
+       Slim Top HUD Bar (30px)
+       ========================================================================= */
+    .top-hud {
+      position: fixed;
+      top: env(safe-area-inset-top, 0px);
+      left: 0;
+      right: 0;
+      z-index: 25;
+      padding: 4px 6px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      pointer-events: none;
+    }
+
+    .hud-bar {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      height: 30px;
+      padding: 0 8px;
+      background: var(--hud);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--r-full);
+    }
+
+    .status-readout {
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--green);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .status-readout.digital {
+      color: var(--amber);
+    }
+
+    .res-badge {
+      font-size: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: #e4e4e7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: center;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .lens-select {
+      max-width: 100px;
+      height: 22px;
+      background: rgba(0, 0, 0, 0.5);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--r-full);
+      padding: 0 6px;
+      font-size: 10px;
+      font-weight: 600;
+      outline: none;
+      flex-shrink: 0;
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 2px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: var(--r-full);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      background: var(--green);
+      transition: width 35ms linear;
+    }
+
+    /* Non-Blocking Progress Pill & Toast */
+    #progressPill {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 45;
+      background: rgba(12, 12, 18, 0.88);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: var(--green);
+      padding: 4px 12px;
+      border-radius: var(--r-full);
+      font-size: 11px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      display: none;
+      white-space: nowrap;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+    }
+
+    #toast {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      left: 50%;
+      transform: translateX(-50%) translateY(-6px);
+      z-index: 44;
+      background: rgba(16, 16, 22, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: var(--r-full);
+      font-size: 10px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* On-Screen Mobile Debug Error Banner */
+    #errorBox {
+      display: none;
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      left: 8px;
+      right: 8px;
+      z-index: 95;
+      background: rgba(127, 29, 29, 0.95);
+      border: 1px solid #f87171;
+      border-radius: var(--r-md);
+      padding: 7px 9px;
+      color: #fef2f2;
+      font-size: 10px;
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    #errorBoxHeader {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    #errorCloseBtn {
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: var(--r-sm);
+      padding: 1px 6px;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    /* =========================================================================
+       Bottom Dock (Ultra-Compact Translucent Panel + 30px Mode Strip)
+       ========================================================================= */
+    .dock-wrap {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: env(safe-area-inset-bottom, 0px);
+      z-index: 30;
+      display: flex;
+      justify-content: center;
+      padding: 0 6px 6px;
+      pointer-events: none;
+    }
+
+    .dock-panel {
+      pointer-events: auto;
+      width: 100%;
+      max-width: 480px;
+      background: var(--hud);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: 5px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .mode-panels {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mode-panels.collapsed {
+      display: none;
+    }
+
+    .mode-pane {
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .mode-pane.active {
+      display: flex;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .field.disabled {
+      opacity: 0.42;
+      pointer-events: none;
+    }
+
+    .field-label {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+      line-height: 1;
+      padding-left: 2px;
+    }
+
+    .f-input, .f-select {
+      width: 100%;
+      height: 26px;
+      background: rgba(0, 0, 0, 0.52);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: var(--r-sm);
+      padding: 2px 5px;
+      font-size: 11px;
+      font-weight: 600;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .f-input:focus, .f-select:focus {
+      border-color: var(--green);
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .row > .f-select {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* Segmented Toggle Pills */
+    .seg-toggle {
+      display: flex;
+      background: rgba(0, 0, 0, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: var(--r-sm);
+      overflow: hidden;
+      height: 26px;
+      flex: 1;
+    }
+
+    .seg-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0 5px;
+    }
+
+    .seg-btn.active {
+      background: rgba(52, 211, 153, 0.22);
+      color: var(--green);
+    }
+
+    /* Checkbox Pill & BG Status Badge */
+    .pill-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 26px;
+      padding: 0 7px;
+      background: rgba(0, 0, 0, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: var(--r-sm);
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    .pill-check input {
+      width: 12px;
+      height: 12px;
+      accent-color: var(--red);
+    }
+
+    .bg-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 26px;
+      padding: 0 7px;
+      border-radius: var(--r-sm);
+      font-size: 10px;
+      font-weight: 700;
+      white-space: nowrap;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--muted);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .bg-badge.ready {
+      background: rgba(52, 211, 153, 0.2);
+      color: var(--green);
+      border-color: rgba(52, 211, 153, 0.5);
+    }
+
+    /* Slim Sliders */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      height: 20px;
+      padding: 0 2px;
+    }
+
+    .slider-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .slider-val {
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--green);
+      min-width: 28px;
+      text-align: right;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      height: 4px;
+      accent-color: var(--green);
+      cursor: pointer;
+    }
+
+    /* Action Buttons (30px) */
+    .btn {
+      height: 30px;
+      border: none;
+      border-radius: var(--r-sm);
+      padding: 0 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #fff;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+
+    .btn:active {
+      transform: scale(0.96);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .btn-primary {
+      flex: 1.2;
+      background: linear-gradient(135deg, #10b981, #059669);
+    }
+
+    .btn-blue {
+      flex: 1.1;
+      background: linear-gradient(135deg, #3b82f6, #2563eb);
+    }
+
+    .btn-purple {
+      flex: 1.2;
+      background: linear-gradient(135deg, #8b5cf6, #6d28d9);
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--text);
+    }
+
+    .btn-sq {
+      width: 32px;
+      flex-shrink: 0;
+      padding: 0;
+    }
+
+    .btn-rec {
+      flex: 1;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--text);
+    }
+
+    .btn-rec .dot {
+      color: var(--red);
+      font-size: 11px;
+      line-height: 1;
+    }
+
+    .btn-rec.recording {
+      background: var(--red-bg);
+      border-color: var(--red);
+      color: #fecaca;
+    }
+
+    .btn-rec.recording .dot {
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.25; }
+    }
+
+    /* Mode Strip (30px) */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 30px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      padding-top: 3px;
+    }
+
+    .mode-tab {
+      flex: 1;
+      height: 25px;
+      border: 1px solid transparent;
+      border-radius: var(--r-full);
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .mode-tab.active {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.22);
+      color: #fff;
+    }
+
+    .btn-collapse {
+      width: 28px;
+      height: 25px;
+      flex-shrink: 0;
+      border-radius: var(--r-full);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    /* =========================================================================
+       Fullscreen Full-Resolution Photo Preview Modal
+       ========================================================================= */
+    #previewModal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(5, 5, 8, 0.96);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      flex-direction: column;
+      padding: calc(env(safe-area-inset-top, 0px) + 10px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+    }
+
+    #previewModal.open {
+      display: flex;
+    }
+
+    .preview-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px 6px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .preview-badge {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--green);
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: var(--r-full);
+      padding: 2px 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .preview-img-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #previewImg {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: #000;
+    }
+
+    .preview-actions {
+      display: flex;
+      gap: 8px;
+      padding-top: 8px;
+    }
+
+    .preview-actions .btn {
+      flex: 1;
+      height: 36px;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Hidden 4K Sensor Video Feed -->
+  <video id="sourceVideo" playsinline autoplay muted></video>
+
+  <!-- Fullscreen Live Viewfinder Canvas -->
+  <div id="viewfinderWrap">
+    <canvas id="viewfinderCanvas"></canvas>
+    <div id="focusReticle"></div>
+  </div>
+
+  <!-- Strobo Shot Flash Pulse -->
+  <div id="flashOverlay"></div>
+
+  <!-- Slim Top HUD Bar (30px) -->
+  <header class="top-hud">
+    <div class="hud-bar">
+      <span id="statusReadout" class="status-readout">1.00x</span>
+      <div id="resBadge" class="res-badge">--&rarr;720p &le;1.0x</div>
+      <select id="lensSelect" class="lens-select" aria-label="Rear Camera Lens">
+        <option value="">Rear</option>
+      </select>
+    </div>
+    <div class="progress-track">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+  </header>
+
+  <!-- Non-Blocking Progress Pill & Toast -->
+  <div id="progressPill">Processing...</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <!-- On-Screen Mobile Debug Banner -->
+  <div id="errorBox" role="alert">
+    <div id="errorBoxHeader">
+      <span>Debug Error</span>
+      <button id="errorCloseBtn" type="button">Dismiss</button>
+    </div>
+    <div id="errorMessage"></div>
+  </div>
+
+  <!-- Collapsible Bottom Creative Dock -->
+  <div class="dock-wrap">
+    <section class="dock-panel">
+      <div id="modePanels" class="mode-panels">
+
+        <!-- MODE 1: ZOOM (Video, 720p default) -->
+        <div id="pane-zoom" class="mode-pane active">
+          <div class="grid-4">
+            <div class="field">
+              <label for="zStart" class="field-label">Start</label>
+              <input id="zStart" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.0" />
+            </div>
+            <div class="field">
+              <label for="zEnd" class="field-label">End</label>
+              <input id="zEnd" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="3.0" />
+            </div>
+            <div class="field">
+              <label for="zSec" class="field-label">Sec</label>
+              <input id="zSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4.0" />
+            </div>
+            <div class="field">
+              <label for="zOutRes" class="field-label">Out Res</label>
+              <select id="zOutRes" class="f-select">
+                <option value="720p" selected>720p</option>
+                <option value="1080p">1080p</option>
+                <option value="max">Max</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row">
+            <select id="zCurve" class="f-select" aria-label="Zoom Curve">
+              <option value="linear" selected>Linear</option>
+              <option value="optical">Optical / Log</option>
+              <option value="easeInOut">Ease In-Out</option>
+              <option value="fastStart">Fast Start &rarr; Settle</option>
+            </select>
+            <label for="zAutoRec" class="pill-check">
+              <input id="zAutoRec" type="checkbox" />
+              <span>Auto-Rec</span>
+            </label>
+          </div>
+
+          <div class="slider-row">
+            <input id="zSlider" type="range" min="1.0" max="8.0" step="0.05" value="1.0" aria-label="Manual Zoom" />
+          </div>
+
+          <div class="row">
+            <button id="zPlayInBtn" type="button" class="btn btn-primary">&#9654; In</button>
+            <button id="zRevBtn" type="button" class="btn btn-blue">&#9664; Rev</button>
+            <button id="zStopBtn" type="button" class="btn btn-ghost btn-sq" aria-label="Stop and Reset">&#9632;</button>
+            <button id="zRecBtn" type="button" class="btn btn-rec">
+              <span class="dot">&#9679;</span><span class="rec-lbl">Rec</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- MODE 2: BURST (Natural Optical Zoom Burst Photo, full native res) -->
+        <div id="pane-burst" class="mode-pane">
+          <div class="grid-3">
+            <div class="field">
+              <label for="bStrength" class="field-label">Strength</label>
+              <input id="bStrength" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.6" />
+            </div>
+            <div class="field">
+              <label for="bSteps" class="field-label">Steps</label>
+              <input id="bSteps" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="72" />
+            </div>
+            <div class="field">
+              <span class="field-label">Focal Point</span>
+              <button id="bResetFocusBtn" type="button" class="f-input" style="cursor:pointer; text-align:center; color:var(--green);">Center</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="seg-toggle" role="group" aria-label="Burst Direction">
+              <button type="button" class="seg-btn active" data-bdir="in">Zoom In</button>
+              <button type="button" class="seg-btn" data-bdir="out">Zoom Out</button>
+            </div>
+            <button id="bShootBtn" type="button" class="btn btn-primary">Shoot Burst</button>
+          </div>
+        </div>
+
+        <!-- MODE 3: SPIN (Natural Rotational Swirl Photo, Live vs GPU, full native res) -->
+        <div id="pane-spin" class="mode-pane">
+          <div class="grid-4">
+            <div class="field">
+              <label for="sEngine" class="field-label">Engine</label>
+              <select id="sEngine" class="f-select">
+                <option value="live" selected>Live (Multi-Frame)</option>
+                <option value="gpu">GPU (Single Frame)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sFrames" class="field-label">Frames</label>
+              <input id="sFrames" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="24" />
+            </div>
+            <div class="field">
+              <label for="sAngle" class="field-label">Angle&deg;</label>
+              <input id="sAngle" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="25" />
+            </div>
+            <div id="sSecField" class="field">
+              <label for="sSec" class="field-label">Sec</label>
+              <input id="sSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.5" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="seg-toggle" role="group" aria-label="Spin Direction">
+              <button type="button" class="seg-btn active" data-sdir="cw">CW &#8635;</button>
+              <button type="button" class="seg-btn" data-sdir="ccw">CCW &#8634;</button>
+            </div>
+            <button id="sResetPivotBtn" type="button" class="btn btn-ghost" style="padding:0 7px;">Center</button>
+            <button id="sShootBtn" type="button" class="btn btn-purple">Spin Capture</button>
+          </div>
+        </div>
+
+        <!-- MODE 4: STROBO (Stroboscopic Flash Photo, full native res) -->
+        <div id="pane-strobo" class="mode-pane">
+          <div class="grid-3">
+            <div class="field">
+              <label for="stShots" class="field-label">Shots</label>
+              <input id="stShots" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="5" />
+            </div>
+            <div class="field">
+              <label for="stGap" class="field-label">Interval (s)</label>
+              <input id="stGap" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0.4" />
+            </div>
+            <div class="field">
+              <label for="stBlend" class="field-label">Blend</label>
+              <select id="stBlend" class="f-select">
+                <option value="smart" selected>Smart Diff</option>
+                <option value="lighten">Lighten</option>
+                <option value="darken">Darken</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="slider-row">
+            <span class="slider-label">Sens</span>
+            <input id="stSensSlider" type="range" min="10" max="60" step="1" value="30" aria-label="Strobo Sensitivity" />
+            <span id="stSensVal" class="slider-val">30</span>
+          </div>
+
+          <div class="row">
+            <span id="stBgBadge" class="bg-badge">No BG</span>
+            <button id="stSetBgBtn" type="button" class="btn btn-ghost" style="flex:1;">1. Set BG</button>
+            <button id="stShootBtn" type="button" class="btn btn-primary" style="flex:1.3;">2. Shoot</button>
+          </div>
+        </div>
+
+        <!-- MODE 5: ECHO (Video-Only Motion Trails, 720p default) -->
+        <div id="pane-echo" class="mode-pane">
+          <div class="slider-row">
+            <span class="slider-label">Trail</span>
+            <input id="eTrailSlider" type="range" min="0.50" max="0.96" step="0.01" value="0.88" aria-label="Echo Trail Strength" />
+            <span id="eTrailVal" class="slider-val">0.88</span>
+          </div>
+
+          <div class="row">
+            <select id="eOutRes" class="f-select" aria-label="Echo Output Resolution" style="max-width:96px;">
+              <option value="720p" selected>720p</option>
+              <option value="1080p">1080p</option>
+              <option value="max">Max</option>
+            </select>
+            <button id="eRecBtn" type="button" class="btn btn-rec">
+              <span class="dot">&#9679;</span><span class="rec-lbl">Rec Video</span>
+            </button>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Mode Strip (30px) + Collapse Toggle -->
+      <nav class="tab-bar" aria-label="Camera Modes">
+        <button type="button" class="mode-tab active" data-mode="zoom">Zoom</button>
+        <button type="button" class="mode-tab" data-mode="burst">Burst</button>
+        <button type="button" class="mode-tab" data-mode="spin">Spin</button>
+        <button type="button" class="mode-tab" data-mode="strobo">Strobo</button>
+        <button type="button" class="mode-tab" data-mode="echo">Echo</button>
+        <button id="collapseBtn" type="button" class="btn-collapse" aria-label="Collapse Controls">&#9662;</button>
+      </nav>
+    </section>
+  </div>
+
+  <!-- Fullscreen Full-Resolution Photo Preview Modal -->
+  <div id="previewModal" role="dialog" aria-modal="true" aria-label="Photo Preview">
+    <div class="preview-header">
+      <span id="previewTitle">Captured Photo</span>
+      <span id="previewResBadge" class="preview-badge">0x0 PNG</span>
+    </div>
+    <div class="preview-img-wrap">
+      <img id="previewImg" alt="Full-resolution captured photo" />
+    </div>
+    <div class="preview-actions">
+      <button id="previewCloseBtn" type="button" class="btn btn-ghost">Retake / Close</button>
+      <button id="previewSaveBtn" type="button" class="btn btn-primary">Save PNG</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =======================================================================
+      // 1. On-Screen Mobile Error Debugger
+      // =======================================================================
+      const errorBox = document.getElementById('errorBox');
+      const errorMessage = document.getElementById('errorMessage');
+      const errorCloseBtn = document.getElementById('errorCloseBtn');
+
+      const showDebugError = (msg) => {
+        errorMessage.textContent = String(msg);
+        errorBox.style.display = 'block';
+      };
+
+      errorCloseBtn.addEventListener('click', () => {
+        errorBox.style.display = 'none';
+      });
+
+      window.onerror = (message, source, lineno, colno) => {
+        showDebugError(`${message} (Line ${lineno}:${colno})`);
+        return false;
+      };
+
+      window.addEventListener('unhandledrejection', (event) => {
+        const reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unhandled Promise Rejection';
+        showDebugError(reason);
+      });
+
+      // =======================================================================
+      // 2. DOM References
+      // =======================================================================
+      const sourceVideo = document.getElementById('sourceVideo');
+      const canvas = document.getElementById('viewfinderCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const focusReticle = document.getElementById('focusReticle');
+      const flashOverlay = document.getElementById('flashOverlay');
+      const statusReadout = document.getElementById('statusReadout');
+      const resBadge = document.getElementById('resBadge');
+      const lensSelect = document.getElementById('lensSelect');
+      const progressFill = document.getElementById('progressFill');
+      const progressPill = document.getElementById('progressPill');
+      const toastEl = document.getElementById('toast');
+
+      const modePanels = document.getElementById('modePanels');
+      const collapseBtn = document.getElementById('collapseBtn');
+      const modeTabs = document.querySelectorAll('.mode-tab');
+
+      // Zoom Mode
+      const zStart = document.getElementById('zStart');
+      const zEnd = document.getElementById('zEnd');
+      const zSec = document.getElementById('zSec');
+      const zOutRes = document.getElementById('zOutRes');
+      const zCurve = document.getElementById('zCurve');
+      const zAutoRec = document.getElementById('zAutoRec');
+      const zSlider = document.getElementById('zSlider');
+      const zPlayInBtn = document.getElementById('zPlayInBtn');
+      const zRevBtn = document.getElementById('zRevBtn');
+      const zStopBtn = document.getElementById('zStopBtn');
+      const zRecBtn = document.getElementById('zRecBtn');
+
+      // Burst Mode
+      const bStrength = document.getElementById('bStrength');
+      const bSteps = document.getElementById('bSteps');
+      const bResetFocusBtn = document.getElementById('bResetFocusBtn');
+      const bShootBtn = document.getElementById('bShootBtn');
+      const bDirBtns = document.querySelectorAll('[data-bdir]');
+
+      // Spin Mode
+      const sEngine = document.getElementById('sEngine');
+      const sFrames = document.getElementById('sFrames');
+      const sAngle = document.getElementById('sAngle');
+      const sSec = document.getElementById('sSec');
+      const sSecField = document.getElementById('sSecField');
+      const sResetPivotBtn = document.getElementById('sResetPivotBtn');
+      const sShootBtn = document.getElementById('sShootBtn');
+      const sDirBtns = document.querySelectorAll('[data-sdir]');
+
+      // Strobo Mode
+      const stShots = document.getElementById('stShots');
+      const stGap = document.getElementById('stGap');
+      const stBlend = document.getElementById('stBlend');
+      const stSensSlider = document.getElementById('stSensSlider');
+      const stSensVal = document.getElementById('stSensVal');
+      const stBgBadge = document.getElementById('stBgBadge');
+      const stSetBgBtn = document.getElementById('stSetBgBtn');
+      const stShootBtn = document.getElementById('stShootBtn');
+
+      // Echo Mode
+      const eTrailSlider = document.getElementById('eTrailSlider');
+      const eTrailVal = document.getElementById('eTrailVal');
+      const eOutRes = document.getElementById('eOutRes');
+      const eRecBtn = document.getElementById('eRecBtn');
+
+      // Preview Modal
+      const previewModal = document.getElementById('previewModal');
+      const previewTitle = document.getElementById('previewTitle');
+      const previewResBadge = document.getElementById('previewResBadge');
+      const previewImg = document.getElementById('previewImg');
+      const previewCloseBtn = document.getElementById('previewCloseBtn');
+      const previewSaveBtn = document.getElementById('previewSaveBtn');
+
+      // =======================================================================
+      // 3. Application State
+      // =======================================================================
+      let activeStream = null;
+      let activeTrack = null;
+      let currentMode = 'zoom';
+      let outResMode = '720p';
+      let isProcessing = false;
+      let losslessCeiling = 1.0;
+
+      // Zoom animation state
+      let currentZoom = 1.0;
+      let isAnimatingZoom = false;
+      let zoomAnimStartTs = 0;
+      let zoomAnimDurationMs = 4000;
+      let zoomAnimFrom = 1.0;
+      let zoomAnimTo = 3.0;
+      let autoStartedRec = false;
+
+      // Burst state (normalized focal point 0..1)
+      let burstDir = 'in';
+      let burstFocalX = 0.5;
+      let burstFocalY = 0.5;
+
+      // Spin state (normalized pivot point clamped 0.15..0.85)
+      let spinDir = 'cw';
+      let spinPivotX = 0.5;
+      let spinPivotY = 0.5;
+      let spinPreviewCanvas = null; // Live swirl preview during Live Multi-Frame Spin
+
+      let lastTapTime = 0;
+
+      // Strobo full-res background & small blurred reference
+      let stroboBgCanvas = null;
+      let stroboBgSmall = null;
+      let stroboSmallW = 0;
+      let stroboSmallH = 0;
+      let stroboPreviewCanvas = null;
+
+      // Echo feedback buffer
+      const echoCanvas = document.createElement('canvas');
+      const echoCtx = echoCanvas.getContext('2d', { alpha: false });
+      let echoInitialized = false;
+
+      // Recording state
+      let mediaRecorder = null;
+      let recordedChunks = [];
+      let isRecording = false;
+
+      // Preview download state
+      let lastCapturedBlobUrl = null;
+      let lastCapturedFilename = 'photo.png';
+
+      let toastTimer = null;
+
+      // =======================================================================
+      // 4. Utilities & Auto-Select Numeric Inputs
+      // =======================================================================
+      const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+
+      const parseNum = (el, fallback, min, max) => {
+        const val = parseFloat(String(el.value).replace(',', '.'));
+        if (Number.isNaN(val)) return fallback;
+        return clamp(val, min, max);
+      };
+
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+      const showToast = (msg) => {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+      };
+
+      const setProgress = (pct, label) => {
+        progressFill.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`;
+        if (label) {
+          progressPill.textContent = label;
+          progressPill.style.display = 'block';
+        } else {
+          progressPill.style.display = 'none';
+        }
+      };
+
+      const triggerFlashPulse = () => {
+        flashOverlay.style.opacity = '0.35';
+        setTimeout(() => {
+          flashOverlay.style.opacity = '0';
+        }, 70);
+      };
+
+      const setupAutoSelectInputs = () => {
+        document.querySelectorAll('.auto-select').forEach((input) => {
+          const selectAll = () => {
+            try {
+              input.select();
+              if (typeof input.setSelectionRange === 'function') {
+                input.setSelectionRange(0, 999);
+              }
+            } catch (_) {
+              // Ignore unsupported selection calls
+            }
+          };
+          input.addEventListener('focus', () => setTimeout(selectAll, 0));
+          input.addEventListener('click', () => setTimeout(selectAll, 0));
+          input.addEventListener('mouseup', (e) => e.preventDefault());
+        });
+      };
+
+      const formatShortRes = (w, h) => {
+        const longSide = Math.max(w, h);
+        if (longSide >= 3800) return '4K';
+        if (longSide >= 2500) return '2.7K';
+        if (longSide >= 1900) return '1080p';
+        if (longSide >= 1200) return '720p';
+        return `${w}x${h}`;
+      };
+
+      // =======================================================================
+      // 5. Video Canvas Sizing & HUD Updates
+      // =======================================================================
+      const isPhotoMode = () => currentMode === 'burst' || currentMode === 'spin' || currentMode === 'strobo';
+
+      const updateCanvasResolution = () => {
+        const vw = sourceVideo.videoWidth;
+        const vh = sourceVideo.videoHeight;
+
+        if (!vw || !vh) {
+          canvas.width = 1280;
+          canvas.height = 720;
+          echoCanvas.width = 1280;
+          echoCanvas.height = 720;
+          echoInitialized = false;
+          losslessCeiling = 1.0;
+          updateHUD();
+          return;
+        }
+
+        const isPortrait = vh > vw;
+        const aspect = vw / vh;
+        let outW = vw;
+        let outH = vh;
+
+        if (outResMode === '720p') {
+          if (isPortrait) {
+            outW = Math.min(vw, 720);
+            outH = Math.round(outW / aspect);
+          } else {
+            outH = Math.min(vh, 720);
+            outW = Math.round(outH * aspect);
+          }
+        } else if (outResMode === '1080p') {
+          if (isPortrait) {
+            outW = Math.min(vw, 1080);
+            outH = Math.round(outW / aspect);
+          } else {
+            outH = Math.min(vh, 1080);
+            outW = Math.round(outH * aspect);
+          }
+        }
+
+        outW = Math.max(2, outW - (outW % 2));
+        outH = Math.max(2, outH - (outH % 2));
+
+        if (canvas.width !== outW || canvas.height !== outH) {
+          canvas.width = outW;
+          canvas.height = outH;
+          echoCanvas.width = outW;
+          echoCanvas.height = outH;
+          echoInitialized = false;
+        }
+
+        losslessCeiling = Math.max(1.0, vw / outW);
+        updateHUD();
+        updateReticlePosition();
+      };
+
+      const updateHUD = () => {
+        const vw = sourceVideo.videoWidth;
+        const vh = sourceVideo.videoHeight;
+        const inLabel = vw && vh ? formatShortRes(vw, vh) : '--';
+
+        if (isPhotoMode()) {
+          resBadge.textContent = `Photo: ${inLabel}${vw ? ` (${vw}x${vh})` : ''}`;
+          const labels = { burst: 'Burst', spin: 'Spin', strobo: 'Strobo' };
+          statusReadout.textContent = isProcessing ? `${labels[currentMode]}...` : labels[currentMode];
+          statusReadout.classList.remove('digital');
+        } else if (currentMode === 'echo') {
+          const outLabel = outResMode === 'max' ? inLabel : outResMode;
+          resBadge.textContent = `${inLabel}\u2192${outLabel} Video`;
+          statusReadout.textContent = `Echo ${parseFloat(eTrailSlider.value).toFixed(2)}`;
+          statusReadout.classList.remove('digital');
+        } else {
+          const outLabel = outResMode === 'max' ? inLabel : outResMode;
+          resBadge.textContent = `${inLabel}\u2192${outLabel} \u2264${losslessCeiling.toFixed(1)}x`;
+          statusReadout.textContent = `${currentZoom.toFixed(2)}x`;
+          zSlider.value = currentZoom.toFixed(2);
+          if (currentZoom <= losslessCeiling + 0.01) {
+            statusReadout.classList.remove('digital');
+          } else {
+            statusReadout.classList.add('digital');
+          }
+        }
+      };
+
+      // =======================================================================
+      // 6. Camera Initialization (Max 4K Input, Widest Hardware Baseline)
+      // =======================================================================
+      const stopActiveStream = () => {
+        if (activeStream) {
+          activeStream.getTracks().forEach((t) => t.stop());
+          activeStream = null;
+          activeTrack = null;
+        }
+      };
+
+      const populateRearLenses = async (selectedId) => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+          const rear = videoInputs.filter((d) => !/front|user|selfie/i.test(d.label));
+          const list = rear.length ? rear : videoInputs;
+
+          lensSelect.innerHTML = '';
+          list.forEach((dev, idx) => {
+            const opt = document.createElement('option');
+            opt.value = dev.deviceId;
+            opt.textContent = dev.label ? dev.label.replace(/camera\s*\d*,?\s*/i, '').slice(0, 18) : `Rear ${idx + 1}`;
+            if (dev.deviceId === selectedId) opt.selected = true;
+            lensSelect.appendChild(opt);
+          });
+        } catch (err) {
+          showDebugError(`Lens list error: ${err.message || err}`);
+        }
+      };
+
+      const startCamera = async (deviceId) => {
+        try {
+          stopActiveStream();
+
+          const videoConstraints = {
+            width: { ideal: 3840 },
+            height: { ideal: 2160 },
+            frameRate: { ideal: 30 }
+          };
+
+          if (deviceId) {
+            videoConstraints.deviceId = { exact: deviceId };
+          } else {
+            videoConstraints.facingMode = { ideal: 'environment' };
+          }
+
+          activeStream = await navigator.mediaDevices.getUserMedia({
+            video: videoConstraints,
+            audio: false
+          });
+
+          sourceVideo.srcObject = activeStream;
+          await sourceVideo.play();
+
+          activeTrack = activeStream.getVideoTracks()[0] || null;
+
+          // Lock hardware zoom ONCE on startup to widest baseline
+          if (activeTrack && typeof activeTrack.getCapabilities === 'function') {
+            try {
+              const caps = activeTrack.getCapabilities();
+              if (caps && caps.zoom && typeof caps.zoom.min === 'number') {
+                await activeTrack.applyConstraints({
+                  advanced: [{ zoom: caps.zoom.min }]
+                });
+              }
+            } catch (_) {
+              // Hardware zoom lock unsupported on this lens
+            }
+          }
+
+          const currentDevId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : '';
+          await populateRearLenses(currentDevId);
+
+          // Reset Strobo BG if camera changed
+          stroboBgCanvas = null;
+          stroboBgSmall = null;
+          stBgBadge.textContent = 'No BG';
+          stBgBadge.classList.remove('ready');
+
+          updateCanvasResolution();
+        } catch (err) {
+          showDebugError(`Camera error: ${err.message || err}`);
+        }
+      };
+
+      // =======================================================================
+      // 7. Live 60fps Viewfinder Render Loop
+      // =======================================================================
+      const drawCenterZoom = (targetCtx, outW, outH, zoom, alpha) => {
+        const vw = sourceVideo.videoWidth;
+        const vh = sourceVideo.videoHeight;
+        if (!vw || !vh) return;
+
+        const z = Math.max(1.0, zoom || 1.0);
+        const cropW = vw / z;
+        const cropH = vh / z;
+        const sx = (vw - cropW) * 0.5;
+        const sy = (vh - cropH) * 0.5;
+
+        targetCtx.save();
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = 'high';
+        if (typeof alpha === 'number') targetCtx.globalAlpha = alpha;
+        targetCtx.drawImage(sourceVideo, sx, sy, cropW, cropH, 0, 0, outW, outH);
+        targetCtx.restore();
+      };
+
+      const computeZoomCurve = (t, fromZ, toZ, curve) => {
+        const c = clamp(t, 0, 1);
+        if (curve === 'linear') return fromZ + (toZ - fromZ) * c;
+        if (curve === 'optical') return fromZ * Math.pow(toZ / fromZ, c);
+        if (curve === 'easeInOut') {
+          const eased = c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+          return fromZ * Math.pow(toZ / fromZ, eased);
+        }
+        if (curve === 'fastStart') {
+          const eased = 1 - Math.pow(1 - c, 4);
+          return fromZ * Math.pow(toZ / fromZ, eased);
+        }
+        return fromZ + (toZ - fromZ) * c;
+      };
+
+      const renderLoop = (now) => {
+        requestAnimationFrame(renderLoop);
+        if (sourceVideo.readyState < 2) return;
+
+        if (currentMode === 'zoom' && isAnimatingZoom) {
+          const elapsed = now - zoomAnimStartTs;
+          const t = clamp(elapsed / zoomAnimDurationMs, 0, 1);
+          currentZoom = computeZoomCurve(t, zoomAnimFrom, zoomAnimTo, zCurve.value);
+          progressFill.style.width = `${(t * 100).toFixed(1)}%`;
+          updateHUD();
+
+          if (t >= 1) {
+            isAnimatingZoom = false;
+            if (autoStartedRec && isRecording) stopRecording();
+          }
+        }
+
+        if (currentMode === 'echo') {
+          const trail = parseFloat(eTrailSlider.value);
+          const alpha = clamp(1 - trail, 0.04, 0.50);
+          if (!echoInitialized) {
+            drawCenterZoom(echoCtx, echoCanvas.width, echoCanvas.height, 1.0, 1.0);
+            echoInitialized = true;
+          } else {
+            drawCenterZoom(echoCtx, echoCanvas.width, echoCanvas.height, 1.0, alpha);
+          }
+          ctx.drawImage(echoCanvas, 0, 0, canvas.width, canvas.height);
+        } else if (currentMode === 'strobo' && stroboPreviewCanvas) {
+          ctx.drawImage(stroboPreviewCanvas, 0, 0, canvas.width, canvas.height);
+        } else if (currentMode === 'spin' && spinPreviewCanvas) {
+          ctx.drawImage(spinPreviewCanvas, 0, 0, canvas.width, canvas.height);
+        } else {
+          const previewZ = currentMode === 'zoom' ? currentZoom : 1.0;
+          drawCenterZoom(ctx, canvas.width, canvas.height, previewZ, 1.0);
+        }
+      };
+
+      // =======================================================================
+      // 8. Video Recording (Zoom & Echo Modes, Scaled Bitrates)
+      // =======================================================================
+      const getVideoBitrate = () => {
+        if (outResMode === 'max') return 12000000;
+        if (outResMode === '1080p') return 8000000;
+        return 5000000; // 720p default
+      };
+
+      const updateRecButtonsUI = () => {
+        const zLbl = zRecBtn.querySelector('.rec-lbl');
+        const eLbl = eRecBtn.querySelector('.rec-lbl');
+        if (isRecording) {
+          zRecBtn.classList.add('recording');
+          eRecBtn.classList.add('recording');
+          if (zLbl) zLbl.textContent = 'Stop';
+          if (eLbl) eLbl.textContent = 'Stop Rec';
+        } else {
+          zRecBtn.classList.remove('recording');
+          eRecBtn.classList.remove('recording');
+          if (zLbl) zLbl.textContent = 'Rec';
+          if (eLbl) eLbl.textContent = 'Rec Video';
+        }
+      };
+
+      const startRecording = () => {
+        if (isRecording) return;
+        try {
+          const stream = canvas.captureStream(30);
+          const mimeCandidates = [
+            'video/mp4',
+            'video/webm;codecs=vp9',
+            'video/webm;codecs=vp8',
+            'video/webm'
+          ];
+          let selectedMime = '';
+          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+            for (const m of mimeCandidates) {
+              if (MediaRecorder.isTypeSupported(m)) {
+                selectedMime = m;
+                break;
+              }
+            }
+          }
+
+          const options = { videoBitsPerSecond: getVideoBitrate() };
+          if (selectedMime) options.mimeType = selectedMime;
+
+          recordedChunks = [];
+          mediaRecorder = new MediaRecorder(stream, options);
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+          };
+          mediaRecorder.onstop = () => {
+            if (!recordedChunks.length) return;
+            const blobType = selectedMime || 'video/webm';
+            const ext = blobType.includes('mp4') ? 'mp4' : 'webm';
+            const blob = new Blob(recordedChunks, { type: blobType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `creative_${currentMode}_${outResMode}_${Date.now()}.${ext}`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
+            showToast(`Saved ${outResMode} video (.${ext})`);
+          };
+
+          mediaRecorder.start(250);
+          isRecording = true;
+          updateRecButtonsUI();
+          showToast('Recording started');
+        } catch (err) {
+          showDebugError(`Record error: ${err.message || err}`);
+        }
+      };
+
+      const stopRecording = () => {
+        if (!isRecording || !mediaRecorder) return;
+        try {
+          if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        } catch (err) {
+          showDebugError(`Stop record error: ${err.message || err}`);
+        }
+        isRecording = false;
+        autoStartedRec = false;
+        updateRecButtonsUI();
+      };
+
+      // =======================================================================
+      // 9. Full-Resolution Photo Preview Modal
+      // =======================================================================
+      const openPhotoPreview = (fullCanvas, titleText, filePrefix) => {
+        fullCanvas.toBlob((blob) => {
+          if (!blob) {
+            showDebugError('Failed to encode full-res PNG');
+            return;
+          }
+          if (lastCapturedBlobUrl) URL.revokeObjectURL(lastCapturedBlobUrl);
+          lastCapturedBlobUrl = URL.createObjectURL(blob);
+          lastCapturedFilename = `${filePrefix}_${fullCanvas.width}x${fullCanvas.height}_${Date.now()}.png`;
+          previewTitle.textContent = titleText;
+          previewResBadge.textContent = `${fullCanvas.width}\u00D7${fullCanvas.height} PNG`;
+          previewImg.src = lastCapturedBlobUrl;
+          previewModal.classList.add('open');
+        }, 'image/png');
+      };
+
+      previewCloseBtn.addEventListener('click', () => {
+        previewModal.classList.remove('open');
+        previewImg.src = '';
+      });
+
+      previewSaveBtn.addEventListener('click', () => {
+        if (!lastCapturedBlobUrl) return;
+        const a = document.createElement('a');
+        a.href = lastCapturedBlobUrl;
+        a.download = lastCapturedFilename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Saved full-res PNG');
+      });
+
+      // =======================================================================
+      // 10. Mode 1: Zoom Controls
+      // =======================================================================
+      const syncOutRes = (val) => {
+        if (isRecording) {
+          showToast('Stop recording before changing resolution');
+          zOutRes.value = outResMode;
+          eOutRes.value = outResMode;
+          return;
+        }
+        outResMode = val;
+        zOutRes.value = val;
+        eOutRes.value = val;
+        updateCanvasResolution();
+      };
+
+      zOutRes.addEventListener('change', () => syncOutRes(zOutRes.value));
+      eOutRes.addEventListener('change', () => syncOutRes(eOutRes.value));
+
+      const triggerZoomAnim = (fromZ, toZ) => {
+        const durSec = parseNum(zSec, 4.0, 0.2, 60.0);
+        zoomAnimFrom = fromZ;
+        zoomAnimTo = toZ;
+        zoomAnimDurationMs = durSec * 1000;
+        zoomAnimStartTs = performance.now();
+        currentZoom = fromZ;
+        isAnimatingZoom = true;
+        progressFill.style.width = '0%';
+        updateHUD();
+
+        if (zAutoRec.checked && !isRecording) {
+          autoStartedRec = true;
+          startRecording();
+        }
+      };
+
+      zPlayInBtn.addEventListener('click', () => {
+        triggerZoomAnim(parseNum(zStart, 1.0, 1.0, 8.0), parseNum(zEnd, 3.0, 1.0, 8.0));
+      });
+
+      zRevBtn.addEventListener('click', () => {
+        const s = parseNum(zStart, 1.0, 1.0, 8.0);
+        const e = parseNum(zEnd, 3.0, 1.0, 8.0);
+        const fromZ = Math.abs(currentZoom - s) > 0.05 ? currentZoom : e;
+        triggerZoomAnim(fromZ, s);
+      });
+
+      zStopBtn.addEventListener('click', () => {
+        isAnimatingZoom = false;
+        currentZoom = parseNum(zStart, 1.0, 1.0, 8.0);
+        progressFill.style.width = '0%';
+        updateHUD();
+        if (autoStartedRec && isRecording) stopRecording();
+      });
+
+      zSlider.addEventListener('input', () => {
+        isAnimatingZoom = false;
+        currentZoom = clamp(parseFloat(zSlider.value) || 1.0, 1.0, 8.0);
+        progressFill.style.width = '0%';
+        updateHUD();
+      });
+
+      zRecBtn.addEventListener('click', () => {
+        if (isRecording) stopRecording();
+        else startRecording();
+      });
+
+      // =======================================================================
+      // 11. Shared Tap-to-Focus / Tap-to-Pivot Reticle
+      // =======================================================================
+      const getContainedVideoRect = () => {
+        const rect = canvas.getBoundingClientRect();
+        const cw = canvas.width || 16;
+        const ch = canvas.height || 9;
+        const canvasAspect = cw / ch;
+        const boxAspect = rect.width / rect.height;
+
+        let drawW, drawH, offsetX, offsetY;
+        if (boxAspect > canvasAspect) {
+          drawH = rect.height;
+          drawW = drawH * canvasAspect;
+          offsetX = rect.left + (rect.width - drawW) * 0.5;
+          offsetY = rect.top;
+        } else {
+          drawW = rect.width;
+          drawH = drawW / canvasAspect;
+          offsetX = rect.left;
+          offsetY = rect.top + (rect.height - drawH) * 0.5;
+        }
+        return { drawW, drawH, offsetX, offsetY };
+      };
+
+      const updateReticlePosition = () => {
+        if (currentMode !== 'burst' && currentMode !== 'spin') {
+          focusReticle.style.display = 'none';
+          return;
+        }
+        const { drawW, drawH, offsetX, offsetY } = getContainedVideoRect();
+        focusReticle.style.display = 'block';
+        if (currentMode === 'spin') {
+          focusReticle.classList.add('spin-pivot');
+          focusReticle.style.left = `${offsetX + spinPivotX * drawW}px`;
+          focusReticle.style.top = `${offsetY + spinPivotY * drawH}px`;
+        } else {
+          focusReticle.classList.remove('spin-pivot');
+          focusReticle.style.left = `${offsetX + burstFocalX * drawW}px`;
+          focusReticle.style.top = `${offsetY + burstFocalY * drawH}px`;
+        }
+      };
+
+      canvas.addEventListener('click', (e) => {
+        if ((currentMode !== 'burst' && currentMode !== 'spin') || isProcessing) return;
+        const now = performance.now();
+        if (now - lastTapTime < 300) {
+          if (currentMode === 'burst') {
+            burstFocalX = 0.5;
+            burstFocalY = 0.5;
+            showToast('Focal point centered');
+          } else {
+            spinPivotX = 0.5;
+            spinPivotY = 0.5;
+            showToast('Spin pivot centered');
+          }
+          updateReticlePosition();
+          lastTapTime = 0;
+          return;
+        }
+        lastTapTime = now;
+
+        const { drawW, drawH, offsetX, offsetY } = getContainedVideoRect();
+        const rawX = (e.clientX - offsetX) / drawW;
+        const rawY = (e.clientY - offsetY) / drawH;
+
+        if (currentMode === 'burst') {
+          burstFocalX = clamp(rawX, 0.05, 0.95);
+          burstFocalY = clamp(rawY, 0.05, 0.95);
+        } else {
+          // Clamp spin pivot between 0.15 and 0.85 so overscan stays clean
+          spinPivotX = clamp(rawX, 0.15, 0.85);
+          spinPivotY = clamp(rawY, 0.15, 0.85);
+        }
+        updateReticlePosition();
+      });
+
+      // =======================================================================
+      // 12. Mode 2: Full-Res Natural Optical Zoom Burst (NO Circular Anchor Mask)
+      // =======================================================================
+      bResetFocusBtn.addEventListener('click', () => {
+        burstFocalX = 0.5;
+        burstFocalY = 0.5;
+        updateReticlePosition();
+        showToast('Focal point centered');
+      });
+
+      bDirBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          bDirBtns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          burstDir = btn.getAttribute('data-bdir');
+        });
+      });
+
+      const drawFocalScaled = (targetCtx, src, W, H, scale, fx, fy, alpha) => {
+        // Scale always >= 1.0 so no black borders ever appear regardless of direction or focal point
+        const s = Math.max(1.0, scale);
+        const sw = W / s;
+        const sh = H / s;
+        const sx = fx * W * (1 - 1 / s);
+        const sy = fy * H * (1 - 1 / s);
+
+        targetCtx.save();
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = 'high';
+        targetCtx.globalAlpha = alpha;
+        targetCtx.drawImage(src, sx, sy, sw, sh, 0, 0, W, H);
+        targetCtx.restore();
+      };
+
+      bShootBtn.addEventListener('click', async () => {
+        if (isProcessing || sourceVideo.readyState < 2) return;
+        const W = sourceVideo.videoWidth;
+        const H = sourceVideo.videoHeight;
+        if (!W || !H) return;
+
+        isProcessing = true;
+        bShootBtn.disabled = true;
+        updateHUD();
+
+        try {
+          const strength = parseNum(bStrength, 1.6, 1.15, 3.0);
+          const steps = Math.round(parseNum(bSteps, 72, 24, 120));
+
+          setProgress(2, 'Capturing full-res frame...');
+          await nextFrame();
+
+          const srcCanvas = document.createElement('canvas');
+          srcCanvas.width = W;
+          srcCanvas.height = H;
+          srcCanvas.getContext('2d', { alpha: false }).drawImage(sourceVideo, 0, 0, W, H);
+
+          const streakCanvas = document.createElement('canvas');
+          streakCanvas.width = W;
+          streakCanvas.height = H;
+          const streakCtx = streakCanvas.getContext('2d', { alpha: false });
+
+          const startS = burstDir === 'in' ? 1.0 : strength;
+          const endS = burstDir === 'in' ? strength : 1.0;
+
+          // Pure geometric convergence at (burstFocalX, burstFocalY)
+          for (let i = 0; i < steps; i++) {
+            const t = i / (steps - 1);
+            const s = startS * Math.pow(endS / startS, t);
+            const alpha = 1 / (i + 1);
+            drawFocalScaled(streakCtx, srcCanvas, W, H, s, burstFocalX, burstFocalY, alpha);
+
+            if (i % 12 === 0 || i === steps - 1) {
+              setProgress(((i + 1) / steps) * 92, `Burst ${i + 1}/${steps}`);
+              await nextFrame();
+            }
+          }
+
+          // Subtle 12% screen highlight pass for luminous streaks (no circular anchor patch)
+          const resultCanvas = document.createElement('canvas');
+          resultCanvas.width = W;
+          resultCanvas.height = H;
+          const resultCtx = resultCanvas.getContext('2d', { alpha: false });
+          resultCtx.drawImage(streakCanvas, 0, 0);
+
+          resultCtx.save();
+          resultCtx.globalCompositeOperation = 'screen';
+          resultCtx.globalAlpha = 0.12;
+          resultCtx.drawImage(streakCanvas, 0, 0);
+          resultCtx.restore();
+
+          setProgress(100, 'Encoding PNG...');
+          await nextFrame();
+          openPhotoPreview(resultCanvas, `Zoom Burst (${burstDir === 'in' ? 'In' : 'Out'})`, 'zoom_burst');
+        } catch (err) {
+          showDebugError(`Burst error: ${err.message || err}`);
+        } finally {
+          isProcessing = false;
+          bShootBtn.disabled = false;
+          setProgress(0, null);
+          updateHUD();
+        }
+      });
+
+      // =======================================================================
+      // 13. Mode 3: Full-Res Natural Spin (Live Multi-Frame vs GPU, NO Anchor Mask)
+      // =======================================================================
+      const syncSpinEngineUI = () => {
+        if (sEngine.value === 'gpu') {
+          sSecField.classList.add('disabled');
+          sSec.disabled = true;
+        } else {
+          sSecField.classList.remove('disabled');
+          sSec.disabled = false;
+        }
+      };
+
+      sEngine.addEventListener('change', syncSpinEngineUI);
+      syncSpinEngineUI();
+
+      sDirBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          sDirBtns.forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          spinDir = btn.getAttribute('data-sdir');
+        });
+      });
+
+      sResetPivotBtn.addEventListener('click', () => {
+        spinPivotX = 0.5;
+        spinPivotY = 0.5;
+        updateReticlePosition();
+        showToast('Spin pivot centered');
+      });
+
+      // Exact dynamic overscan for arbitrary pivot (px, py) and angle range [0, maxRad]
+      const computeArbitraryPivotOverscan = (W, H, px, py, maxRad, sign) => {
+        const cx = px * W;
+        const cy = py * H;
+        const corners = [
+          [0, 0],
+          [W, 0],
+          [0, H],
+          [W, H]
+        ];
+        const samples = Math.max(12, Math.ceil((Math.abs(maxRad) * 180) / Math.PI / 2));
+        let reqScale = 1.0;
+
+        for (let s = 0; s <= samples; s++) {
+          const alpha = (maxRad * s / samples) * sign;
+          const cosA = Math.cos(alpha);
+          const sinA = Math.sin(alpha);
+
+          for (let c = 0; c < 4; c++) {
+            const dx = corners[c][0] - cx;
+            const dy = corners[c][1] - cy;
+            const rx = dx * cosA + dy * sinA;
+            const ry = -dx * sinA + dy * cosA;
+
+            if (rx < 0) reqScale = Math.max(reqScale, -rx / cx);
+            else if (rx > 0) reqScale = Math.max(reqScale, rx / (W - cx));
+
+            if (ry < 0) reqScale = Math.max(reqScale, -ry / cy);
+            else if (ry > 0) reqScale = Math.max(reqScale, ry / (H - cy));
+          }
+        }
+        return reqScale * 1.015;
+      };
+
+      const drawRotatedAroundPivot = (targetCtx, src, W, H, px, py, angleRad, overscan, alpha) => {
+        const cx = px * W;
+        const cy = py * H;
+        targetCtx.save();
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = 'high';
+        targetCtx.globalAlpha = alpha;
+        targetCtx.translate(cx, cy);
+        targetCtx.rotate(angleRad);
+        targetCtx.scale(overscan, overscan);
+        targetCtx.drawImage(src, -cx, -cy, W, H);
+        targetCtx.restore();
+      };
+
+      sShootBtn.addEventListener('click', async () => {
+        if (isProcessing || sourceVideo.readyState < 2) return;
+        const W = sourceVideo.videoWidth;
+        const H = sourceVideo.videoHeight;
+        if (!W || !H) return;
+
+        isProcessing = true;
+        sShootBtn.disabled = true;
+        updateHUD();
+
+        try {
+          const engine = sEngine.value; // 'live' or 'gpu'
+          const frames = Math.round(parseNum(sFrames, 24, 4, 120));
+          const deg = parseNum(sAngle, 25, 5, 180);
+          const durSec = parseNum(sSec, 1.5, 0.2, 15.0);
+          const sign = spinDir === 'cw' ? 1 : -1;
+          const maxRad = (deg * Math.PI) / 180;
+          const px = clamp(spinPivotX, 0.15, 0.85);
+          const py = clamp(spinPivotY, 0.15, 0.85);
+          const overscan = computeArbitraryPivotOverscan(W, H, px, py, maxRad, sign);
+
+          const streakCanvas = document.createElement('canvas');
+          streakCanvas.width = W;
+          streakCanvas.height = H;
+          const streakCtx = streakCanvas.getContext('2d', { alpha: false });
+
+          if (engine === 'gpu') {
+            // GPU (Single Frame): capture 1 full-res frame and rotate N micro-steps
+            setProgress(2, 'Capturing full-res frame...');
+            await nextFrame();
+
+            const srcCanvas = document.createElement('canvas');
+            srcCanvas.width = W;
+            srcCanvas.height = H;
+            srcCanvas.getContext('2d', { alpha: false }).drawImage(sourceVideo, 0, 0, W, H);
+
+            for (let i = 0; i < frames; i++) {
+              const t = frames > 1 ? i / (frames - 1) : 0;
+              const angle = maxRad * t * sign;
+              const alpha = 1 / (i + 1);
+              drawRotatedAroundPivot(streakCtx, srcCanvas, W, H, px, py, angle, overscan, alpha);
+
+              if (i % 6 === 0 || i === frames - 1) {
+                setProgress(((i + 1) / frames) * 92, `GPU Spin ${i + 1}/${frames}`);
+                await nextFrame();
+              }
+            }
+          } else {
+            // Live (Multi-Frame): capture N real live frames evenly paced across durSec
+            spinPreviewCanvas = document.createElement('canvas');
+            spinPreviewCanvas.width = canvas.width;
+            spinPreviewCanvas.height = canvas.height;
+            const prevCtx = spinPreviewCanvas.getContext('2d', { alpha: false });
+
+            const startTime = performance.now();
+            const totalMs = durSec * 1000;
+
+            for (let i = 0; i < frames; i++) {
+              const targetMs = frames > 1 ? (i / (frames - 1)) * totalMs : 0;
+              const waitMs = targetMs - (performance.now() - startTime);
+              if (waitMs > 4) {
+                await sleep(waitMs);
+              } else {
+                await nextFrame();
+              }
+
+              const t = frames > 1 ? i / (frames - 1) : 0;
+              const angle = maxRad * t * sign;
+              const alpha = 1 / (i + 1);
+
+              drawRotatedAroundPivot(streakCtx, sourceVideo, W, H, px, py, angle, overscan, alpha);
+
+              // Update live viewfinder preview so user sees swirl building in real time
+              prevCtx.drawImage(streakCanvas, 0, 0, spinPreviewCanvas.width, spinPreviewCanvas.height);
+              setProgress(((i + 1) / frames) * 92, `Live Spin ${i + 1}/${frames}`);
+            }
+          }
+
+          // Subtle 10% screen highlight pass (no circular anchor patch)
+          const resultCanvas = document.createElement('canvas');
+          resultCanvas.width = W;
+          resultCanvas.height = H;
+          const resultCtx = resultCanvas.getContext('2d', { alpha: false });
+          resultCtx.drawImage(streakCanvas, 0, 0);
+
+          resultCtx.save();
+          resultCtx.globalCompositeOperation = 'screen';
+          resultCtx.globalAlpha = 0.10;
+          resultCtx.drawImage(streakCanvas, 0, 0);
+          resultCtx.restore();
+
+          setProgress(100, 'Encoding PNG...');
+          await nextFrame();
+          const label = engine === 'live' ? `Live Spin (${frames}f, ${deg}\u00B0)` : `GPU Spin (${frames}f, ${deg}\u00B0)`;
+          openPhotoPreview(resultCanvas, label, `spin_${engine}`);
+        } catch (err) {
+          showDebugError(`Spin error: ${err.message || err}`);
+        } finally {
+          spinPreviewCanvas = null;
+          isProcessing = false;
+          sShootBtn.disabled = false;
+          setProgress(0, null);
+          updateHUD();
+        }
+      });
+
+      // =======================================================================
+      // 14. Mode 4: Full-Res Stroboscopic Flash Photo
+      // =======================================================================
+      stSensSlider.addEventListener('input', () => {
+        stSensVal.textContent = stSensSlider.value;
+      });
+
+      const boxBlurRGBA = (src, w, h) => {
+        const dst = new Uint8ClampedArray(src.length);
+        for (let y = 0; y < h; y++) {
+          const y0 = y > 0 ? y - 1 : 0;
+          const y2 = y < h - 1 ? y + 1 : h - 1;
+          for (let x = 0; x < w; x++) {
+            const x0 = x > 0 ? x - 1 : 0;
+            const x2 = x < w - 1 ? x + 1 : w - 1;
+            let r = 0, g = 0, b = 0;
+            for (let ky = y0; ky <= y2; ky++) {
+              const row = ky * w;
+              for (let kx = x0; kx <= x2; kx++) {
+                const idx = (row + kx) * 4;
+                r += src[idx];
+                g += src[idx + 1];
+                b += src[idx + 2];
+              }
+            }
+            const outIdx = (y * w + x) * 4;
+            dst[outIdx] = (r / 9) | 0;
+            dst[outIdx + 1] = (g / 9) | 0;
+            dst[outIdx + 2] = (b / 9) | 0;
+            dst[outIdx + 3] = 255;
+          }
+        }
+        return dst;
+      };
+
+      const dilateAndBlurAlpha = (mask, w, h) => {
+        const dilated = new Uint8ClampedArray(w * h);
+        for (let y = 0; y < h; y++) {
+          const y0 = y > 0 ? y - 1 : 0;
+          const y2 = y < h - 1 ? y + 1 : h - 1;
+          for (let x = 0; x < w; x++) {
+            const x0 = x > 0 ? x - 1 : 0;
+            const x2 = x < w - 1 ? x + 1 : w - 1;
+            let maxV = 0;
+            for (let ky = y0; ky <= y2; ky++) {
+              const row = ky * w;
+              for (let kx = x0; kx <= x2; kx++) {
+                const v = mask[row + kx];
+                if (v > maxV) maxV = v;
+              }
+            }
+            dilated[y * w + x] = maxV;
+          }
+        }
+
+        const blurred = new Uint8ClampedArray(w * h);
+        for (let y = 0; y < h; y++) {
+          const y0 = y > 0 ? y - 1 : 0;
+          const y2 = y < h - 1 ? y + 1 : h - 1;
+          for (let x = 0; x < w; x++) {
+            const x0 = x > 0 ? x - 1 : 0;
+            const x2 = x < w - 1 ? x + 1 : w - 1;
+            let sum = 0;
+            for (let ky = y0; ky <= y2; ky++) {
+              const row = ky * w;
+              for (let kx = x0; kx <= x2; kx++) {
+                sum += dilated[row + kx];
+              }
+            }
+            blurred[y * w + x] = (sum / 9) | 0;
+          }
+        }
+        return blurred;
+      };
+
+      stSetBgBtn.addEventListener('click', async () => {
+        if (isProcessing || sourceVideo.readyState < 2) return;
+        const W = sourceVideo.videoWidth;
+        const H = sourceVideo.videoHeight;
+        if (!W || !H) return;
+
+        isProcessing = true;
+        stSetBgBtn.disabled = true;
+        stShootBtn.disabled = true;
+
+        try {
+          setProgress(10, 'Averaging 4 BG frames...');
+          const bg = document.createElement('canvas');
+          bg.width = W;
+          bg.height = H;
+          const bgCtx = bg.getContext('2d', { alpha: false });
+
+          for (let i = 0; i < 4; i++) {
+            bgCtx.globalAlpha = 1 / (i + 1);
+            bgCtx.drawImage(sourceVideo, 0, 0, W, H);
+            setProgress(((i + 1) / 4) * 100, `BG frame ${i + 1}/4`);
+            await sleep(45);
+          }
+          bgCtx.globalAlpha = 1.0;
+
+          stroboSmallW = 320;
+          stroboSmallH = Math.max(2, Math.round((320 * H) / W));
+          const smallCanvas = document.createElement('canvas');
+          smallCanvas.width = stroboSmallW;
+          smallCanvas.height = stroboSmallH;
+          const sCtx = smallCanvas.getContext('2d', { willReadFrequently: true });
+          sCtx.drawImage(bg, 0, 0, stroboSmallW, stroboSmallH);
+          const rawSmall = sCtx.getImageData(0, 0, stroboSmallW, stroboSmallH).data;
+
+          stroboBgCanvas = bg;
+          stroboBgSmall = boxBlurRGBA(rawSmall, stroboSmallW, stroboSmallH);
+
+          stBgBadge.textContent = 'BG Ready';
+          stBgBadge.classList.add('ready');
+          showToast(`Clean BG ready (${W}\u00D7${H})`);
+        } catch (err) {
+          showDebugError(`BG capture error: ${err.message || err}`);
+        } finally {
+          isProcessing = false;
+          stSetBgBtn.disabled = false;
+          stShootBtn.disabled = false;
+          setProgress(0, null);
+        }
+      });
+
+      stShootBtn.addEventListener('click', async () => {
+        if (isProcessing || sourceVideo.readyState < 2) return;
+        const W = sourceVideo.videoWidth;
+        const H = sourceVideo.videoHeight;
+        if (!W || !H) return;
+
+        const mode = stBlend.value;
+        if (mode === 'smart' && (!stroboBgCanvas || stroboBgCanvas.width !== W || stroboBgCanvas.height !== H)) {
+          showToast('Tap "1. Set BG" first for Smart Diff');
+          return;
+        }
+
+        isProcessing = true;
+        stSetBgBtn.disabled = true;
+        stShootBtn.disabled = true;
+        updateHUD();
+
+        try {
+          const shots = Math.round(parseNum(stShots, 5, 2, 12));
+          const gapMs = parseNum(stGap, 0.4, 0.15, 2.5) * 1000;
+          const sens = parseInt(stSensSlider.value, 10) || 30;
+
+          const compCanvas = document.createElement('canvas');
+          compCanvas.width = W;
+          compCanvas.height = H;
+          const compCtx = compCanvas.getContext('2d', { alpha: false });
+
+          stroboPreviewCanvas = document.createElement('canvas');
+          stroboPreviewCanvas.width = canvas.width;
+          stroboPreviewCanvas.height = canvas.height;
+          const prevCtx = stroboPreviewCanvas.getContext('2d', { alpha: false });
+
+          if (stroboBgCanvas && stroboBgCanvas.width === W && stroboBgCanvas.height === H) {
+            compCtx.drawImage(stroboBgCanvas, 0, 0);
+            prevCtx.drawImage(stroboBgCanvas, 0, 0, stroboPreviewCanvas.width, stroboPreviewCanvas.height);
+          }
+
+          const shotCanvas = document.createElement('canvas');
+          shotCanvas.width = W;
+          shotCanvas.height = H;
+          const shotCtx = shotCanvas.getContext('2d', { alpha: false });
+
+          const smallCanvas = document.createElement('canvas');
+          smallCanvas.width = stroboSmallW || 320;
+          smallCanvas.height = stroboSmallH || Math.max(2, Math.round((320 * H) / W));
+          const smallCtx = smallCanvas.getContext('2d', { willReadFrequently: true });
+
+          const maskSmallCanvas = document.createElement('canvas');
+          maskSmallCanvas.width = smallCanvas.width;
+          maskSmallCanvas.height = smallCanvas.height;
+          const maskSmallCtx = maskSmallCanvas.getContext('2d');
+
+          const cutoutCanvas = document.createElement('canvas');
+          cutoutCanvas.width = W;
+          cutoutCanvas.height = H;
+          const cutoutCtx = cutoutCanvas.getContext('2d');
+
+          for (let i = 0; i < shots; i++) {
+            setProgress(((i + 1) / shots) * 95, `Shot ${i + 1}/${shots}`);
+            triggerFlashPulse();
+
+            shotCtx.drawImage(sourceVideo, 0, 0, W, H);
+
+            if (mode === 'smart') {
+              smallCtx.drawImage(shotCanvas, 0, 0, smallCanvas.width, smallCanvas.height);
+              const shotSmall = boxBlurRGBA(
+                smallCtx.getImageData(0, 0, smallCanvas.width, smallCanvas.height).data,
+                smallCanvas.width,
+                smallCanvas.height
+              );
+
+              const sw = smallCanvas.width;
+              const sh = smallCanvas.height;
+              const rawMask = new Uint8ClampedArray(sw * sh);
+              const lowThresh = sens;
+              const highThresh = sens + 22;
+              const invSpan = 1 / (highThresh - lowThresh);
+
+              for (let p = 0, m = 0; p < shotSmall.length; p += 4, m++) {
+                const dr = Math.abs(shotSmall[p] - stroboBgSmall[p]);
+                const dg = Math.abs(shotSmall[p + 1] - stroboBgSmall[p + 1]);
+                const db = Math.abs(shotSmall[p + 2] - stroboBgSmall[p + 2]);
+                const lumaDiff = Math.abs(
+                  (0.299 * shotSmall[p] + 0.587 * shotSmall[p + 1] + 0.114 * shotSmall[p + 2]) -
+                  (0.299 * stroboBgSmall[p] + 0.587 * stroboBgSmall[p + 1] + 0.114 * stroboBgSmall[p + 2])
+                );
+                const chromaDiff = (dr + dg + db) * 0.333;
+                const diff = Math.max(lumaDiff, chromaDiff);
+
+                if (diff <= lowThresh) rawMask[m] = 0;
+                else if (diff >= highThresh) rawMask[m] = 255;
+                else rawMask[m] = ((diff - lowThresh) * invSpan * 255) | 0;
+              }
+
+              const cleanMask = dilateAndBlurAlpha(rawMask, sw, sh);
+              const maskImg = maskSmallCtx.createImageData(sw, sh);
+              const mData = maskImg.data;
+              for (let m = 0, p = 0; m < cleanMask.length; m++, p += 4) {
+                mData[p] = 255;
+                mData[p + 1] = 255;
+                mData[p + 2] = 255;
+                mData[p + 3] = cleanMask[m];
+              }
+              maskSmallCtx.putImageData(maskImg, 0, 0);
+
+              cutoutCtx.globalCompositeOperation = 'source-over';
+              cutoutCtx.clearRect(0, 0, W, H);
+              cutoutCtx.drawImage(shotCanvas, 0, 0);
+
+              cutoutCtx.globalCompositeOperation = 'destination-in';
+              cutoutCtx.imageSmoothingEnabled = true;
+              cutoutCtx.imageSmoothingQuality = 'high';
+              cutoutCtx.drawImage(maskSmallCanvas, 0, 0, W, H);
+
+              compCtx.drawImage(cutoutCanvas, 0, 0);
+            } else {
+              if (i === 0 && (!stroboBgCanvas || stroboBgCanvas.width !== W)) {
+                compCtx.drawImage(shotCanvas, 0, 0);
+              } else {
+                compCtx.save();
+                compCtx.globalCompositeOperation = mode;
+                compCtx.drawImage(shotCanvas, 0, 0);
+                compCtx.restore();
+              }
+            }
+
+            prevCtx.drawImage(compCanvas, 0, 0, stroboPreviewCanvas.width, stroboPreviewCanvas.height);
+
+            if (i < shots - 1) {
+              await sleep(gapMs);
+            }
+          }
+
+          setProgress(100, 'Encoding PNG...');
+          await nextFrame();
+          openPhotoPreview(compCanvas, `Strobo (${shots} shots)`, 'strobo');
+        } catch (err) {
+          showDebugError(`Strobo error: ${err.message || err}`);
+        } finally {
+          stroboPreviewCanvas = null;
+          isProcessing = false;
+          stSetBgBtn.disabled = false;
+          stShootBtn.disabled = false;
+          setProgress(0, null);
+          updateHUD();
+        }
+      });
+
+      // =======================================================================
+      // 15. Mode 5: Echo (Video-Only Motion Trails)
+      // =======================================================================
+      eTrailSlider.addEventListener('input', () => {
+        eTrailVal.textContent = parseFloat(eTrailSlider.value).toFixed(2);
+        updateHUD();
+      });
+
+      eRecBtn.addEventListener('click', () => {
+        if (isRecording) stopRecording();
+        else startRecording();
+      });
+
+      // =======================================================================
+      // 16. Mode Switching, Collapse Toggle & Lens Switcher
+      // =======================================================================
+      modeTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const nextMode = tab.getAttribute('data-mode');
+          if (nextMode === currentMode) {
+            if (modePanels.classList.contains('collapsed')) {
+              modePanels.classList.remove('collapsed');
+              collapseBtn.innerHTML = '&#9662;';
+            }
+            return;
+          }
+
+          if (isRecording) {
+            showToast('Stop recording before switching modes');
+            return;
+          }
+
+          if (currentMode === 'zoom' && isAnimatingZoom) {
+            isAnimatingZoom = false;
+            progressFill.style.width = '0%';
+          }
+
+          currentMode = nextMode;
+          modeTabs.forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+
+          document.querySelectorAll('.mode-pane').forEach((p) => p.classList.remove('active'));
+          const pane = document.getElementById(`pane-${currentMode}`);
+          if (pane) pane.classList.add('active');
+
+          if (currentMode === 'echo') echoInitialized = false;
+
+          updateHUD();
+          updateReticlePosition();
+        });
+      });
+
+      collapseBtn.addEventListener('click', () => {
+        const collapsed = modePanels.classList.toggle('collapsed');
+        collapseBtn.innerHTML = collapsed ? '&#9652;' : '&#9662;';
+      });
+
+      lensSelect.addEventListener('change', () => {
+        if (lensSelect.value) startCamera(lensSelect.value);
+      });
+
+      window.addEventListener('resize', updateCanvasResolution);
+      sourceVideo.addEventListener('loadedmetadata', updateCanvasResolution);
+
+      // =======================================================================
+      // 17. Boot Sequence
+      // =======================================================================
+      window.addEventListener('load', () => {
+        setupAutoSelectInputs();
+        startCamera();
+        requestAnimationFrame(renderLoop);
+      });
+    })();
+  </script>
+</body>
+</html>
