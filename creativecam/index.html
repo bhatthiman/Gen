@@ -6,7 +6,7 @@
   <title>Creative Studio Pro</title>
   <style>
     /* =========================================================================
-       Ultra-Compact Dark him Mobile UI (>80% Clear Canvas)
+       Ultra-Compact Dark Glassmorphic Mobile UI (>80% Clear Canvas)
        ========================================================================= */
     :root {
       --bg: #060608;
@@ -881,448 +881,1318 @@
     }
 
     .compare-stage {
-      posices = await navigator.mediaDevices.enumerateDevices();
-          const videoInputs = devices.filter((d) => d.kind === 'videoinput');
-          const rear = videoInputs.filter((d) => !/front|user|selfie/i.test(d.label));
-          const list = rear.length ? rear : videoInputs;
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: #000;
+    }
 
-          lensSelect.innerHTML = '';
-          list.forEach((dev, idx) => {
-            const opt = document.createElement('option');
-            opt.value = dev.deviceId;
-            opt.textContent = dev.label ? dev.label.replace(/camera\s*\d*,?\s*/i, '').slice(0, 18) : `Rear ${idx + 1}`;
-            if (dev.deviceId === selectedId) opt.selected = true;
-            lensSelect.appendChild(opt);
-          });
-        } catch (err) {
-          showDebugError(`Lens list error: ${err.message || err}`);
-        }
-      };
+    #compareCanvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      display: block;
+    }
 
-      const startCamera = async (deviceId) => {
-        try {
-          stopActiveStream();
+    .compare-labels {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
 
-          const videoConstraints = {
-            width: { ideal: 3840 },
-            height: { ideal: 2160 },
-            frameRate: { ideal: 30 }
-          };
+    .cmp-tag {
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: var(--r-full);
+    }
 
-          if (deviceId) {
-            videoConstraints.deviceId = { exact: deviceId };
-          } else {
-            videoConstraints.facingMode = { ideal: 'environment' };
-          }
+    .preview-controls {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
 
-          activeStream = await navigator.mediaDevices.getUserMedia({
-            video: videoConstraints,
-            audio: false
-          });
+    .preview-actions {
+      display: flex;
+      gap: 6px;
+    }
 
-          sourceVideo.srcObject = activeStream;
-          await sourceVideo.play();
+    .preview-actions .btn {
+      flex: 1;
+      height: 34px;
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body>
 
-          activeTrack = activeStream.getVideoTracks()[0] || null;
+  <!-- Hidden Media & File Inputs -->
+  <video id="liveVideo" class="hidden-media" playsinline autoplay muted></video>
+  <video id="postVideo" class="hidden-media" playsinline muted preload="auto" crossorigin="anonymous"></video>
+  <input id="postPhotoInput" class="hidden-media" type="file" accept="image/*" />
+  <input id="postVideoInput" class="hidden-media" type="file" accept="video/*" />
+  <input id="stitchFileInput" class="hidden-media" type="file" accept="image/*,video/*" />
 
-          // Lock hardware zoom ONCE on startup to widest baseline
-          if (activeTrack && typeof activeTrack.getCapabilities === 'function') {
-            try {
-              const caps = activeTrack.getCapabilities();
-              if (caps && caps.zoom && typeof caps.zoom.min === 'number') {
-                await activeTrack.applyConstraints({
-                  advanced: [{ zoom: caps.zoom.min }]
-                });
-              }
-            } catch (_) {
-              // Hardware zoom lock unsupported on this lens
-            }
-          }
+  <!-- Main Viewfinder / Preview Canvas -->
+  <main id="stageWrap">
+    <canvas id="mainCanvas"></canvas>
+    <div id="reticle"></div>
+    <div id="emptyPrompt">
+      <strong>Post-Processing Studio</strong>
+      <span>Tap <b>+ Photo</b> or <b>+ Video</b> below to load media offline.</span>
+    </div>
+  </main>
 
-          const currentDevId = activeTrack && activeTrack.getSettings ? activeTrack.getSettings().deviceId : '';
-          await populateRearLenses(currentDevId);
+  <!-- Inline Live Blocked Banner (file://) -->
+  <div id="liveBlockedBanner">
+    <h3>Live Camera Unavailable on file://</h3>
+    <p>Android Chrome requires <b>localhost</b> or <b>HTTPS</b> for live camera access. Switch to <b>Post</b> mode to edit your photos &amp; videos 100% offline.</p>
+    <button id="switchToPostBtn" type="button" class="btn btn-blue">Switch to Post Studio</button>
+  </div>
 
-          // Reset Strobo BG if camera changed
-          stroboBgCanvas = null;
-          stroboBgSmall = null;
-          stBgBadge.textContent = 'No BG';
-          stBgBadge.classList.remove('ready');
+  <div id="flashOverlay"></div>
 
-          updateCanvasResolution();
-        } catch (err) {
-          showDebugError(`Camera error: ${err.message || err}`);
-        }
-      };
+  <!-- Top Bar (32px) + Sub-Tab Bar (28px) -->
+  <header class="top-stack">
+    <div class="top-bar">
+      <div class="ws-tabs" role="tablist" aria-label="Workspace">
+        <button type="button" class="ws-tab active" data-ws="live">Live</button>
+        <button type="button" class="ws-tab" data-ws="post">Post</button>
+      </div>
+      <div id="statusBadge" class="status-badge">1.00x | --&rarr;720p</div>
+      <select id="lensSelect" class="lens-select" aria-label="Rear Lens">
+        <option value="">Rear</option>
+      </select>
+      <button id="collapseBtn" type="button" class="collapse-btn" aria-label="Collapse Dock">&#9662;</button>
+    </div>
+
+    <nav class="sub-tabs" aria-label="Effect Modes">
+      <button type="button" class="mode-tab active" data-mode="zoom">Zoom</button>
+      <button type="button" class="mode-tab" data-mode="burst">Burst</button>
+      <button type="button" class="mode-tab" data-mode="spin">Spin</button>
+      <button type="button" class="mode-tab" data-mode="strobo">Strobo</button>
+      <button type="button" class="mode-tab" data-mode="echo">Echo</button>
+    </nav>
+
+    <div class="progress-track">
+      <div id="progressFill" class="progress-fill"></div>
+    </div>
+  </header>
+
+  <!-- Progress Pill, Toast & On-Screen Mobile Error Debugger -->
+  <div id="progressPill">Processing...</div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="errorBox" role="alert">
+    <div id="errorBoxHeader">
+      <span>Debug Error</span>
+      <button id="errorCloseBtn" type="button">Dismiss</button>
+    </div>
+    <div id="errorMessage"></div>
+  </div>
+
+  <!-- Collapsible Bottom Dock -->
+  <div class="dock-wrap">
+    <section class="dock-panel">
+      <!-- Collapsible Body -->
+      <div id="dockBody" class="dock-body">
+
+        <!-- POST-ONLY: Media Loader + Video Timeline Scrubber -->
+        <div id="postMediaBar" class="post-media-bar">
+          <button id="loadPhotoBtn" type="button" class="btn btn-ghost btn-xs" style="color:var(--green);">+ Photo</button>
+          <button id="loadVideoBtn" type="button" class="btn btn-ghost btn-xs" style="color:#93c5fd;">+ Video</button>
+          <div id="scrubberBar" class="scrubber-bar" style="flex:1; min-width:0;">
+            <button id="scrubPlayBtn" type="button" class="scrub-play-btn" aria-label="Play/Pause">&#9654;</button>
+            <span id="scrubCurTime" class="scrub-time">0.0s</span>
+            <input id="timelineSlider" type="range" min="0" max="10" step="0.01" value="0" aria-label="Timeline" />
+            <span id="scrubDurTime" class="scrub-time">0.0s</span>
+          </div>
+        </div>
+
+        <!-- ==================== LIVE PANES ==================== -->
+        <!-- LIVE ZOOM -->
+        <div id="pane-live-zoom" class="pane active">
+          <div class="grid-4">
+            <div class="field">
+              <label for="lzStart" class="field-label">Start</label>
+              <input id="lzStart" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.0" />
+            </div>
+            <div class="field">
+              <label for="lzEnd" class="field-label">End</label>
+              <input id="lzEnd" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="3.0" />
+            </div>
+            <div class="field">
+              <label for="lzSec" class="field-label">Sec</label>
+              <input id="lzSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4.0" />
+            </div>
+            <div class="field">
+              <label for="lzOutRes" class="field-label">Out Res</label>
+              <select id="lzOutRes" class="f-select">
+                <option value="720p" selected>720p</option>
+                <option value="1080p">1080p</option>
+                <option value="max">Max</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <select id="lzCurve" class="f-select" aria-label="Live Zoom Curve">
+              <option value="linear" selected>Linear</option>
+              <option value="optical">Optical / Log</option>
+              <option value="easeInOut">Ease In-Out</option>
+              <option value="fastStart">Fast Start &rarr; Settle</option>
+            </select>
+            <label for="lzAutoRec" class="pill-check">
+              <input id="lzAutoRec" type="checkbox" />
+              <span>Auto-Rec</span>
+            </label>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Zoom</span>
+            <input id="lzSlider" type="range" min="1.0" max="8.0" step="0.05" value="1.0" aria-label="Manual Zoom" />
+            <span id="lzSliderVal" class="slider-val">1.0x</span>
+          </div>
+        </div>
+
+        <!-- LIVE BURST -->
+        <div id="pane-live-burst" class="pane">
+          <div class="grid-4">
+            <div class="field">
+              <label for="lbFactor" class="field-label">Factor</label>
+              <input id="lbFactor" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.2" />
+            </div>
+            <div class="field">
+              <label for="lbSteps" class="field-label">Steps</label>
+              <input id="lbSteps" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="12" />
+            </div>
+            <div class="field">
+              <label for="lbGlow" class="field-label">Glow %</label>
+              <input id="lbGlow" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="12" />
+            </div>
+            <div class="field">
+              <span class="field-label">Focal</span>
+              <button id="lbCenterBtn" type="button" class="f-input" style="cursor:pointer; text-align:center; color:var(--green);">Center</button>
+            </div>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Hold</span>
+            <input id="lbHold" type="range" min="0" max="50" step="5" value="20" />
+            <span id="lbHoldVal" class="slider-val">20%</span>
+          </div>
+          <div class="row">
+            <div class="seg-toggle" role="group">
+              <button type="button" class="seg-btn active" data-lbdir="in">In</button>
+              <button type="button" class="seg-btn" data-lbdir="out">Out</button>
+              <button type="button" class="seg-btn" data-lbdir="both">Both</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE SPIN -->
+        <div id="pane-live-spin" class="pane">
+          <div class="grid-5">
+            <div class="field">
+              <label for="lsEngine" class="field-label">Engine</label>
+              <select id="lsEngine" class="f-select">
+                <option value="gpu" selected>GPU (1f)</option>
+                <option value="live">Live (Multi)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="lsAngle" class="field-label">Angle&deg;</label>
+              <input id="lsAngle" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="10" />
+            </div>
+            <div class="field">
+              <label for="lsFrames" class="field-label">Frames</label>
+              <input id="lsFrames" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="24" />
+            </div>
+            <div id="lsSecField" class="field disabled">
+              <label for="lsSec" class="field-label">Sec</label>
+              <input id="lsSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.5" disabled />
+            </div>
+            <div class="field">
+              <label for="lsGlow" class="field-label">Glow %</label>
+              <input id="lsGlow" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="10" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Hold</span>
+            <input id="lsHold" type="range" min="0" max="50" step="5" value="20" />
+            <span id="lsHoldVal" class="slider-val">20%</span>
+          </div>
+          <div class="row">
+            <div class="seg-toggle" role="group">
+              <button type="button" class="seg-btn active" data-lsdir="cw">CW</button>
+              <button type="button" class="seg-btn" data-lsdir="ccw">CCW</button>
+              <button type="button" class="seg-btn" data-lsdir="both">Both</button>
+            </div>
+            <button id="lsCenterBtn" type="button" class="btn btn-ghost btn-xs">Center</button>
+          </div>
+        </div>
+
+        <!-- LIVE STROBO -->
+        <div id="pane-live-strobo" class="pane">
+          <div class="grid-4">
+            <div class="field">
+              <label for="lstShots" class="field-label">Shots</label>
+              <input id="lstShots" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="6" />
+            </div>
+            <div class="field">
+              <label for="lstGap" class="field-label">Int (s)</label>
+              <input id="lstGap" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0.5" />
+            </div>
+            <div class="field">
+              <label for="lstBlend" class="field-label">Blend</label>
+              <select id="lstBlend" class="f-select">
+                <option value="smart" selected>Smart Diff</option>
+                <option value="lighten">Lighten</option>
+                <option value="darken">Darken</option>
+              </select>
+            </div>
+            <div class="field">
+              <span class="field-label">BG</span>
+              <span id="lstBgBadge" class="mini-badge">No BG</span>
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="lstThresh" class="field-label">Thresh</label>
+              <input id="lstThresh" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="28" />
+            </div>
+            <div class="field">
+              <label for="lstDilate" class="field-label">Dilate</label>
+              <input id="lstDilate" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="2" />
+            </div>
+            <div class="field">
+              <label for="lstFeather" class="field-label">Feather</label>
+              <input id="lstFeather" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4" />
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE ECHO -->
+        <div id="pane-live-echo" class="pane">
+          <div class="slider-row">
+            <span class="slider-label">Trail</span>
+            <input id="leTrail" type="range" min="0.10" max="0.98" step="0.01" value="0.82" />
+            <span id="leTrailVal" class="slider-val">0.82</span>
+          </div>
+          <div class="row">
+            <select id="leBlend" class="f-select" aria-label="Echo Blend">
+              <option value="source-over" selected>Normal</option>
+              <option value="lighten">Lighten</option>
+              <option value="screen">Screen</option>
+              <option value="darken">Darken</option>
+            </select>
+            <select id="leOutRes" class="f-select" style="max-width:86px;" aria-label="Echo Out Res">
+              <option value="720p" selected>720p</option>
+              <option value="1080p">1080p</option>
+              <option value="max">Max</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- ==================== POST PANES ==================== -->
+        <!-- POST ZOOM (Single Clip & 3-Lens Optical Stitch) -->
+        <div id="pane-post-zoom" class="pane">
+          <div class="row">
+            <div class="seg-toggle" role="group" aria-label="Zoom Mode">
+              <button type="button" class="seg-btn active" data-pzmode="single">Single Clip</button>
+              <button type="button" class="seg-btn" data-pzmode="stitch">3-Lens Stitch (0.5/1/3x)</button>
+            </div>
+            <label for="pzReverse" class="pill-check">
+              <input id="pzReverse" type="checkbox" />
+              <span>Rev</span>
+            </label>
+          </div>
+
+          <!-- 3-Lens Stitch Loader & Alignment Tool -->
+          <div id="stitchBox" class="stitch-box">
+            <div class="row">
+              <button id="slot05Btn" type="button" class="lens-slot-btn" data-slot="0.5">+ 0.5x</button>
+              <button id="slot1Btn" type="button" class="lens-slot-btn" data-slot="1">+ 1x</button>
+              <button id="slot3Btn" type="button" class="lens-slot-btn" data-slot="3">+ 3x</button>
+            </div>
+            <div class="row">
+              <select id="alignTarget" class="f-select" style="max-width:84px;">
+                <option value="1" selected>Align 1x</option>
+                <option value="3">Align 3x</option>
+              </select>
+              <label for="onionSkin" class="pill-check">
+                <input id="onionSkin" type="checkbox" />
+                <span>Onion-Skin</span>
+              </label>
+              <div class="field" style="width:52px;">
+                <input id="stitchFade" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="15" title="Crossfade %" />
+              </div>
+              <span class="field-label">Fade%</span>
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label for="alignX" class="field-label">Offset X</label>
+                <input id="alignX" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0" />
+              </div>
+              <div class="field">
+                <label for="alignY" class="field-label">Offset Y</label>
+                <input id="alignY" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0" />
+              </div>
+              <div class="field">
+                <label for="alignScale" class="field-label">Scale</label>
+                <input id="alignScale" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.00" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-5">
+            <div class="field">
+              <label for="pzStart" class="field-label">Start</label>
+              <input id="pzStart" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.0" />
+            </div>
+            <div class="field">
+              <label for="pzEnd" class="field-label">End</label>
+              <input id="pzEnd" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="3.0" />
+            </div>
+            <div class="field">
+              <label for="pzSec" class="field-label">Sec</label>
+              <input id="pzSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4.0" />
+            </div>
+            <div class="field">
+              <label for="pzIn" class="field-label">In (s)</label>
+              <input id="pzIn" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0.0" />
+            </div>
+            <div class="field">
+              <label for="pzOut" class="field-label">Out (s)</label>
+              <input id="pzOut" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4.0" />
+            </div>
+          </div>
+
+          <div class="grid-4">
+            <select id="pzCurve" class="f-select" aria-label="Post Zoom Curve">
+              <option value="linear" selected>Linear</option>
+              <option value="optical">Optical</option>
+              <option value="easeInOut">Ease</option>
+              <option value="fastStart">Fast&rarr;Set</option>
+            </select>
+            <select id="pzAspect" class="f-select" aria-label="Aspect Ratio">
+              <option value="orig" selected>Orig</option>
+              <option value="16:9">16:9</option>
+              <option value="9:16">9:16</option>
+              <option value="1:1">1:1</option>
+            </select>
+            <select id="pzOutRes" class="f-select" aria-label="Post Out Res">
+              <option value="720p" selected>720p</option>
+              <option value="1080p">1080p</option>
+              <option value="max">Max</option>
+            </select>
+            <select id="pzFps" class="f-select" aria-label="FPS">
+              <option value="30" selected>30fps</option>
+              <option value="60">60fps</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- POST BURST -->
+        <div id="pane-post-burst" class="pane">
+          <div class="grid-5">
+            <div class="field">
+              <label for="pbFactor" class="field-label">Factor</label>
+              <input id="pbFactor" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.2" />
+            </div>
+            <div class="field">
+              <label for="pbSteps" class="field-label">Steps</label>
+              <input id="pbSteps" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="12" />
+            </div>
+            <div class="field">
+              <label for="pbGlow" class="field-label">Glow%</label>
+              <input id="pbGlow" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="12" />
+            </div>
+            <div class="field">
+              <label for="pbContrast" class="field-label">Contr</label>
+              <input id="pbContrast" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0" />
+            </div>
+            <div class="field">
+              <label for="pbVignette" class="field-label">Vign%</label>
+              <input id="pbVignette" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Hold</span>
+            <input id="pbHold" type="range" min="0" max="50" step="5" value="20" />
+            <span id="pbHoldVal" class="slider-val">20%</span>
+          </div>
+          <div class="row">
+            <div class="seg-toggle" role="group">
+              <button type="button" class="seg-btn active" data-pbdir="in">In</button>
+              <button type="button" class="seg-btn" data-pbdir="out">Out</button>
+              <button type="button" class="seg-btn" data-pbdir="both">Both</button>
+            </div>
+            <button id="pbCenterBtn" type="button" class="btn btn-ghost btn-xs">Center</button>
+          </div>
+        </div>
+
+        <!-- POST SPIN -->
+        <div id="pane-post-spin" class="pane">
+          <div class="grid-4">
+            <div class="field">
+              <label for="psEngine" class="field-label">Engine</label>
+              <select id="psEngine" class="f-select">
+                <option value="gpu" selected>GPU (1f)</option>
+                <option value="video">Video (Multi)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="psAngle" class="field-label">Angle&deg;</label>
+              <input id="psAngle" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="10" />
+            </div>
+            <div class="field">
+              <label for="psFrames" class="field-label">Frames</label>
+              <input id="psFrames" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="24" />
+            </div>
+            <div class="field">
+              <label for="psGlow" class="field-label">Glow%</label>
+              <input id="psGlow" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="10" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Hold</span>
+            <input id="psHold" type="range" min="0" max="50" step="5" value="20" />
+            <span id="psHoldVal" class="slider-val">20%</span>
+          </div>
+          <div class="row">
+            <div class="seg-toggle" role="group">
+              <button type="button" class="seg-btn active" data-psdir="cw">CW</button>
+              <button type="button" class="seg-btn" data-psdir="ccw">CCW</button>
+              <button type="button" class="seg-btn" data-psdir="both">Both</button>
+            </div>
+            <button id="psCenterBtn" type="button" class="btn btn-ghost btn-xs">Center</button>
+          </div>
+        </div>
+
+        <!-- POST STROBO -->
+        <div id="pane-post-strobo" class="pane">
+          <div class="grid-5">
+            <div class="field">
+              <label for="pstShots" class="field-label">Shots</label>
+              <input id="pstShots" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="6" />
+            </div>
+            <div class="field">
+              <label for="pstBlend" class="field-label">Blend</label>
+              <select id="pstBlend" class="f-select">
+                <option value="smart" selected>Smart</option>
+                <option value="lighten">Lighten</option>
+                <option value="darken">Darken</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pstThresh" class="field-label">Thresh</label>
+              <input id="pstThresh" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="28" />
+            </div>
+            <div class="field">
+              <label for="pstDilate" class="field-label">Dilate</label>
+              <input id="pstDilate" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="2" />
+            </div>
+            <div class="field">
+              <label for="pstFeather" class="field-label">Feath</label>
+              <input id="pstFeather" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Ramp</span>
+            <input id="pstRamp" type="range" min="0" max="80" step="5" value="0" />
+            <span id="pstRampVal" class="slider-val">0%</span>
+          </div>
+          <div class="row">
+            <span id="pstBgBadge" class="mini-badge">No BG</span>
+            <button id="pstSetBgBtn" type="button" class="btn btn-ghost btn-xs">Set BG</button>
+            <button id="pstAutoBgBtn" type="button" class="btn btn-ghost btn-xs">Auto-Median</button>
+            <button id="pstPinBtn" type="button" class="btn btn-ghost btn-xs">+ Pin</button>
+            <span id="pstPinBadge" class="mini-badge">Auto</span>
+            <button id="pstClearPinsBtn" type="button" class="btn btn-ghost btn-xs">Clr</button>
+          </div>
+        </div>
+
+        <!-- POST ECHO -->
+        <div id="pane-post-echo" class="pane">
+          <div class="slider-row">
+            <span class="slider-label">Trail</span>
+            <input id="peTrail" type="range" min="0.10" max="0.98" step="0.01" value="0.82" />
+            <span id="peTrailVal" class="slider-val">0.82</span>
+          </div>
+          <div class="grid-3">
+            <select id="peBlend" class="f-select" aria-label="Post Echo Blend">
+              <option value="source-over" selected>Normal</option>
+              <option value="lighten">Lighten</option>
+              <option value="screen">Screen</option>
+              <option value="darken">Darken</option>
+            </select>
+            <div class="field">
+              <input id="peSkip" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1" title="Frame Skip (1-4)" />
+            </div>
+            <select id="peOutRes" class="f-select" aria-label="Post Echo Out Res">
+              <option value="720p" selected>720p</option>
+              <option value="1080p">1080p</option>
+              <option value="max">Max</option>
+            </select>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Always-Visible 30px Action Bar -->
+      <div class="action-bar">
+        <!-- Live Actions -->
+        <div id="act-live-zoom" class="action-group active">
+          <button id="lzPlayInBtn" type="button" class="btn btn-primary">&#9654; In</button>
+          <button id="lzRevBtn" type="button" class="btn btn-blue">&#9664; Rev</button>
+          <button id="lzStopBtn" type="button" class="btn btn-ghost btn-sq" aria-label="Stop">&#9632;</button>
+          <button id="lzRecBtn" type="button" class="btn btn-rec"><span class="dot">&#9679;</span><span class="rec-lbl">Rec</span></button>
+        </div>
+        <div id="act-live-burst" class="action-group">
+          <button id="lbShootBtn" type="button" class="btn btn-primary">Shoot Zoom Burst</button>
+        </div>
+        <div id="act-live-spin" class="action-group">
+          <button id="lsShootBtn" type="button" class="btn btn-purple">Capture Spin</button>
+        </div>
+        <div id="act-live-strobo" class="action-group">
+          <button id="lstSetBgBtn" type="button" class="btn btn-ghost" style="flex:1;">1. Set BG</button>
+          <button id="lstShootBtn" type="button" class="btn btn-primary" style="flex:1.4;">2. Shoot Strobo</button>
+        </div>
+        <div id="act-live-echo" class="action-group">
+          <button id="leRecBtn" type="button" class="btn btn-rec"><span class="dot">&#9679;</span><span class="rec-lbl">Rec Video</span></button>
+        </div>
+
+        <!-- Post Actions -->
+        <div id="act-post-zoom" class="action-group">
+          <button id="pzSetInBtn" type="button" class="btn btn-ghost btn-xs">In</button>
+          <button id="pzSetOutBtn" type="button" class="btn btn-ghost btn-xs">Out</button>
+          <button id="pzCenterBtn" type="button" class="btn btn-ghost btn-xs">Ctr</button>
+          <button id="pzPreviewBtn" type="button" class="btn btn-blue">&#9654; Preview</button>
+          <button id="pzExportBtn" type="button" class="btn btn-primary">Export</button>
+        </div>
+        <div id="act-post-burst" class="action-group">
+          <button id="pbRenderBtn" type="button" class="btn btn-primary">Render Full-Res Burst</button>
+        </div>
+        <div id="act-post-spin" class="action-group">
+          <button id="psRenderBtn" type="button" class="btn btn-purple">Render Full-Res Spin</button>
+        </div>
+        <div id="act-post-strobo" class="action-group">
+          <button id="pstRenderBtn" type="button" class="btn btn-primary">Render Full-Res Strobo</button>
+        </div>
+        <div id="act-post-echo" class="action-group">
+          <button id="pePreviewBtn" type="button" class="btn btn-blue">&#9654; Preview</button>
+          <button id="peExportBtn" type="button" class="btn btn-primary">Export Video</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Fullscreen Photo Preview Modal with Interactive Before/After Split -->
+  <div id="previewModal" role="dialog" aria-modal="true" aria-label="Photo Preview">
+    <div class="preview-header">
+      <span id="previewTitle">Rendered Photo</span>
+      <span id="previewResBadge" class="preview-badge">0&times;0</span>
+    </div>
+    <div class="compare-stage">
+      <canvas id="compareCanvas"></canvas>
+      <div class="compare-labels">
+        <span class="cmp-tag">BEFORE</span>
+        <span class="cmp-tag">AFTER</span>
+      </div>
+    </div>
+    <div class="preview-controls">
+      <div class="slider-row">
+        <span class="slider-label">Split</span>
+        <input id="compareSlider" type="range" min="0" max="100" step="1" value="50" aria-label="Before After Split" />
+        <span id="compareVal" class="slider-val">50%</span>
+      </div>
+      <div class="row">
+        <select id="exportFormat" class="f-select" style="max-width:92px;">
+          <option value="image/png" selected>PNG</option>
+          <option value="image/jpeg">JPEG</option>
+        </select>
+        <div id="jpegQualWrap" class="slider-row" style="flex:1; opacity:0.4; pointer-events:none;">
+          <span class="slider-label">Qual</span>
+          <input id="jpegQual" type="range" min="50" max="100" step="5" value="92" />
+          <span id="jpegQualVal" class="slider-val">92%</span>
+        </div>
+      </div>
+    </div>
+    <div class="preview-actions">
+      <button id="previewCloseBtn" type="button" class="btn btn-ghost">Close</button>
+      <button id="previewSaveBtn" type="button" class="btn btn-primary">Save Photo</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
 
       // =======================================================================
-      // 7. Live 60fps Viewfinder Render Loop
+      // 1. On-Screen Mobile Error Debugger
       // =======================================================================
-      const drawCenterZoom = (targetCtx, outW, outH, zoom, alpha) => {
-        const vw = sourceVideo.videoWidth;
-        const vh = sourceVideo.videoHeight;
-        if (!vw || !vh) return;
+      const errorBox = document.getElementById('errorBox');
+      const errorMessage = document.getElementById('errorMessage');
+      const errorCloseBtn = document.getElementById('errorCloseBtn');
 
-        const z = Math.max(1.0, zoom || 1.0);
-        const cropW = vw / z;
-        const cropH = vh / z;
-        const sx = (vw - cropW) * 0.5;
-        const sy = (vh - cropH) * 0.5;
-
-        targetCtx.save();
-        targetCtx.imageSmoothingEnabled = true;
-        targetCtx.imageSmoothingQuality = 'high';
-        if (typeof alpha === 'number') targetCtx.globalAlpha = alpha;
-        targetCtx.drawImage(sourceVideo, sx, sy, cropW, cropH, 0, 0, outW, outH);
-        targetCtx.restore();
+      const showDebugError = (msg) => {
+        errorMessage.textContent = String(msg);
+        errorBox.style.display = 'block';
       };
 
-      const computeZoomCurve = (t, fromZ, toZ, curve) => {
-        const c = clamp(t, 0, 1);
-        if (curve === 'linear') return fromZ + (toZ - fromZ) * c;
-        if (curve === 'optical') return fromZ * Math.pow(toZ / fromZ, c);
-        if (curve === 'easeInOut') {
-          const eased = c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
-          return fromZ * Math.pow(toZ / fromZ, eased);
-        }
-        if (curve === 'fastStart') {
-          const eased = 1 - Math.pow(1 - c, 4);
-          return fromZ * Math.pow(toZ / fromZ, eased);
-        }
-        return fromZ + (toZ - fromZ) * c;
+      errorCloseBtn.addEventListener('click', () => {
+        errorBox.style.display = 'none';
+      });
+
+      window.onerror = (message, source, lineno, colno) => {
+        showDebugError(`${message} (Line ${lineno}:${colno})`);
+        return false;
       };
 
-      const renderLoop = (now) => {
-        requestAnimationFrame(renderLoop);
-        if (sourceVideo.readyState < 2) return;
+      window.addEventListener('unhandledrejection', (event) => {
+        const reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unhandled Promise Rejection';
+        showDebugError(reason);
+      });
 
-        if (currentMode === 'zoom' && isAnimatingZoom) {
-          const elapsed = now - zoomAnimStartTs;
-          const t = clamp(elapsed / zoomAnimDurationMs, 0, 1);
-          currentZoom = computeZoomCurve(t, zoomAnimFrom, zoomAnimTo, zCurve.value);
-          progressFill.style.width = `${(t * 100).toFixed(1)}%`;
-          updateHUD();
+      // =======================================================================
+      // 2. DOM References
+      // =======================================================================
+      const liveVideo = document.getElementById('liveVideo');
+      const postVideo = document.getElementById('postVideo');
+      const postPhotoInput = document.getElementById('postPhotoInput');
+      const postVideoInput = document.getElementById('postVideoInput');
+      const stitchFileInput = document.getElementById('stitchFileInput');
 
-          if (t >= 1) {
-            isAnimatingZoom = false;
-            if (autoStartedRec && isRecording) stopRecording();
-          }
-        }
+      const mainCanvas = document.getElementById('mainCanvas');
+      const mCtx = mainCanvas.getContext('2d', { alpha: false });
+      const reticle = document.getElementById('reticle');
+      const emptyPrompt = document.getElementById('emptyPrompt');
+      const liveBlockedBanner = document.getElementById('liveBlockedBanner');
+      const switchToPostBtn = document.getElementById('switchToPostBtn');
+      const flashOverlay = document.getElementById('flashOverlay');
 
-        if (currentMode === 'echo') {
-          const trail = parseFloat(eTrailSlider.value);
-          const alpha = clamp(1 - trail, 0.04, 0.50);
-          if (!echoInitialized) {
-            drawCenterZoom(echoCtx, echoCanvas.width, echoCanvas.height, 1.0, 1.0);
-            echoInitialized = true;
-          } else {
-            drawCenterZoom(echoCtx, echoCanvas.width, echoCanvas.height, 1.0, alpha);
-          }
-          ctx.drawImage(echoCanvas, 0, 0, canvas.width, canvas.height);
-        } else if (currentMode === 'strobo' && stroboPreviewCanvas) {
-          ctx.drawImage(stroboPreviewCanvas, 0, 0, canvas.width, canvas.height);
-        } else if (currentMode === 'spin' && spinPreviewCanvas) {
-          ctx.drawImage(spinPreviewCanvas, 0, 0, canvas.width, canvas.height);
+      const wsTabs = document.querySelectorAll('.ws-tab');
+      const modeTabs = document.querySelectorAll('.mode-tab');
+      const statusBadge = document.getElementById('statusBadge');
+      const lensSelect = document.getElementById('lensSelect');
+      const collapseBtn = document.getElementById('collapseBtn');
+      const dockBody = document.getElementById('dockBody');
+      const progressFill = document.getElementById('progressFill');
+      const progressPill = document.getElementById('progressPill');
+      const toastEl = document.getElementById('toast');
+
+      // Post Media Bar
+      const postMediaBar = document.getElementById('postMediaBar');
+      const loadPhotoBtn = document.getElementById('loadPhotoBtn');
+      const loadVideoBtn = document.getElementById('loadVideoBtn');
+      const scrubberBar = document.getElementById('scrubberBar');
+      const scrubPlayBtn = document.getElementById('scrubPlayBtn');
+      const scrubCurTime = document.getElementById('scrubCurTime');
+      const timelineSlider = document.getElementById('timelineSlider');
+      const scrubDurTime = document.getElementById('scrubDurTime');
+
+      // Live Zoom
+      const lzStart = document.getElementById('lzStart');
+      const lzEnd = document.getElementById('lzEnd');
+      const lzSec = document.getElementById('lzSec');
+      const lzOutRes = document.getElementById('lzOutRes');
+      const lzCurve = document.getElementById('lzCurve');
+      const lzAutoRec = document.getElementById('lzAutoRec');
+      const lzSlider = document.getElementById('lzSlider');
+      const lzSliderVal = document.getElementById('lzSliderVal');
+      const lzPlayInBtn = document.getElementById('lzPlayInBtn');
+      const lzRevBtn = document.getElementById('lzRevBtn');
+      const lzStopBtn = document.getElementById('lzStopBtn');
+      const lzRecBtn = document.getElementById('lzRecBtn');
+
+      // Live Burst
+      const lbFactor = document.getElementById('lbFactor');
+      const lbSteps = document.getElementById('lbSteps');
+      const lbGlow = document.getElementById('lbGlow');
+      const lbCenterBtn = document.getElementById('lbCenterBtn');
+      const lbHold = document.getElementById('lbHold');
+      const lbHoldVal = document.getElementById('lbHoldVal');
+      const lbDirBtns = document.querySelectorAll('[data-lbdir]');
+      const lbShootBtn = document.getElementById('lbShootBtn');
+
+      // Live Spin
+      const lsEngine = document.getElementById('lsEngine');
+      const lsAngle = document.getElementById('lsAngle');
+      const lsFrames = document.getElementById('lsFrames');
+      const lsSec = document.getElementById('lsSec');
+      const lsSecField = document.getElementById('lsSecField');
+      const lsGlow = document.getElementById('lsGlow');
+      const lsHold = document.getElementById('lsHold');
+      const lsHoldVal = document.getElementById('lsHoldVal');
+      const lsDirBtns = document.querySelectorAll('[data-lsdir]');
+      const lsCenterBtn = document.getElementById('lsCenterBtn');
+      const lsShootBtn = document.getElementById('lsShootBtn');
+
+      // Live Strobo
+      const lstShots = document.getElementById('lstShots');
+      const lstGap = document.getElementById('lstGap');
+      const lstBlend = document.getElementById('lstBlend');
+      const lstBgBadge = document.getElementById('lstBgBadge');
+      const lstThresh = document.getElementById('lstThresh');
+      const lstDilate = document.getElementById('lstDilate');
+      const lstFeather = document.getElementById('lstFeather');
+      const lstSetBgBtn = document.getElementById('lstSetBgBtn');
+      const lstShootBtn = document.getElementById('lstShootBtn');
+
+      // Live Echo
+      const leTrail = document.getElementById('leTrail');
+      const leTrailVal = document.getElementById('leTrailVal');
+      const leBlend = document.getElementById('leBlend');
+      const leOutRes = document.getElementById('leOutRes');
+      const leRecBtn = document.getElementById('leRecBtn');
+
+      // Post Zoom & 3-Lens Stitch
+      const pzModeBtns = document.querySelectorAll('[data-pzmode]');
+      const pzReverse = document.getElementById('pzReverse');
+      const stitchBox = document.getElementById('stitchBox');
+      const slot05Btn = document.getElementById('slot05Btn');
+      const slot1Btn = document.getElementById('slot1Btn');
+      const slot3Btn = document.getElementById('slot3Btn');
+      const alignTarget = document.getElementById('alignTarget');
+      const onionSkin = document.getElementById('onionSkin');
+      const stitchFade = document.getElementById('stitchFade');
+      const alignX = document.getElementById('alignX');
+      const alignY = document.getElementById('alignY');
+      const alignScale = document.getElementById('alignScale');
+      const pzStart = document.getElementById('pzStart');
+      const pzEnd = document.getElementById('pzEnd');
+      const pzSec = document.getElementById('pzSec');
+      const pzIn = document.getElementById('pzIn');
+      const pzOut = document.getElementById('pzOut');
+      const pzCurve = document.getElementById('pzCurve');
+      const pzAspect = document.getElementById('pzAspect');
+      const pzOutRes = document.getElementById('pzOutRes');
+      const pzFps = document.getElementById('pzFps');
+      const pzSetInBtn = document.getElementById('pzSetInBtn');
+      const pzSetOutBtn = document.getElementById('pzSetOutBtn');
+      const pzCenterBtn = document.getElementById('pzCenterBtn');
+      const pzPreviewBtn = document.getElementById('pzPreviewBtn');
+      const pzExportBtn = document.getElementById('pzExportBtn');
+
+      // Post Burst
+      const pbFactor = document.getElementById('pbFactor');
+      const pbSteps = document.getElementById('pbSteps');
+      const pbGlow = document.getElementById('pbGlow');
+      const pbContrast = document.getElementById('pbContrast');
+      const pbVignette = document.getElementById('pbVignette');
+      const pbHold = document.getElementById('pbHold');
+      const pbHoldVal = document.getElementById('pbHoldVal');
+      const pbDirBtns = document.querySelectorAll('[data-pbdir]');
+      const pbCenterBtn = document.getElementById('pbCenterBtn');
+      const pbRenderBtn = document.getElementById('pbRenderBtn');
+
+      // Post Spin
+      const psEngine = document.getElementById('psEngine');
+      const psAngle = document.getElementById('psAngle');
+      const psFrames = document.getElementById('psFrames');
+      const psGlow = document.getElementById('psGlow');
+      const psHold = document.getElementById('psHold');
+      const psHoldVal = document.getElementById('psHoldVal');
+      const psDirBtns = document.querySelectorAll('[data-psdir]');
+      const psCenterBtn = document.getElementById('psCenterBtn');
+      const psRenderBtn = document.getElementById('psRenderBtn');
+
+      // Post Strobo
+      const pstShots = document.getElementById('pstShots');
+      const pstBlend = document.getElementById('pstBlend');
+      const pstThresh = document.getElementById('pstThresh');
+      const pstDilate = document.getElementById('pstDilate');
+      const pstFeather = document.getElementById('pstFeather');
+      const pstRamp = document.getElementById('pstRamp');
+      const pstRampVal = document.getElementById('pstRampVal');
+      const pstBgBadge = document.getElementById('pstBgBadge');
+      const pstSetBgBtn = document.getElementById('pstSetBgBtn');
+      const pstAutoBgBtn = document.getElementById('pstAutoBgBtn');
+      const pstPinBtn = document.getElementById('pstPinBtn');
+      const pstPinBadge = document.getElementById('pstPinBadge');
+      const pstClearPinsBtn = document.getElementById('pstClearPinsBtn');
+      const pstRenderBtn = document.getElementById('pstRenderBtn');
+
+      // Post Echo
+      const peTrail = document.getElementById('peTrail');
+      const peTrailVal = document.getElementById('peTrailVal');
+      const peBlend = document.getElementById('peBlend');
+      const peSkip = document.getElementById('peSkip');
+      const peOutRes = document.getElementById('peOutRes');
+      const pePreviewBtn = document.getElementById('pePreviewBtn');
+      const peExportBtn = document.getElementById('peExportBtn');
+
+      // Preview Modal (Before/After)
+      const previewModal = document.getElementById('previewModal');
+      const previewTitle = document.getElementById('previewTitle');
+      const previewResBadge = document.getElementById('previewResBadge');
+      const compareCanvas = document.getElementById('compareCanvas');
+      const cmpCtx = compareCanvas.getContext('2d', { alpha: false });
+      const compareSlider = document.getElementById('compareSlider');
+      const compareVal = document.getElementById('compareVal');
+      const exportFormat = document.getElementById('exportFormat');
+      const jpegQualWrap = document.getElementById('jpegQualWrap');
+      const jpegQual = document.getElementById('jpegQual');
+      const jpegQualVal = document.getElementById('jpegQualVal');
+      const previewCloseBtn = document.getElementById('previewCloseBtn');
+      const previewSaveBtn = document.getElementById('previewSaveBtn');
+
+      // =======================================================================
+      // 3. Application State
+      // =======================================================================
+      let workspace = 'live'; // 'live' | 'post'
+      let mode = 'zoom';      // 'zoom' | 'burst' | 'spin' | 'strobo' | 'echo'
+      let isBusy = false;
+
+      // Live Camera State
+      let liveStream = null;
+      let liveZoom = 1.0;
+      let liveLosslessCeiling = 1.0;
+      let liveAnimActive = false;
+      let liveAnimStart = 0;
+      let liveAnimDurMs = 4000;
+      let liveAnimFrom = 1.0;
+      let liveAnimTo = 3.0;
+      let liveAnimCurve = 'linear';
+      let liveRecorder = null;
+      let liveRecChunks = [];
+      let isLiveRecording = false;
+      let liveAutoRec = false;
+
+      // Live Mode Sub-States
+      let lbDir = 'in';
+      let lsDir = 'cw';
+      let liveSpinPreview = null;
+      let liveStroboPreview = null;
+      let liveStroboBg = null;
+      let liveStroboBgSmall = null;
+      let liveStroboSW = 320;
+      let liveStroboSH = 180;
+      const liveEchoBuf = document.createElement('canvas');
+      const liveEchoCtx = liveEchoBuf.getContext('2d', { alpha: false });
+      let liveEchoInit = false;
+
+      // Post Media State
+      let postMediaType = 'none'; // 'none' | 'photo' | 'video'
+      let postObjUrl = null;
+      let postPhoto = null;
+      let postSrcW = 0;
+      let postSrcH = 0;
+      let postVideoDur = 0;
+      let postPreviewActive = false;
+      let postCancelToken = 0;
+
+      // Post Mode Sub-States
+      let pzMode = 'single'; // 'single' | 'stitch'
+      let pbDir = 'in';
+      let psDir = 'cw';
+      let postStroboBg = null;
+      let postStroboBgSmall = null;
+      let postStroboSW = 320;
+      let postStroboSH = 180;
+      let postStroboPins = [];
+      const postEchoBuf = document.createElement('canvas');
+      const postEchoCtx = postEchoBuf.getContext('2d', { alpha: false });
+      let postEchoInit = false;
+
+      // 3-Lens Stitch State
+      let pendingStitchSlot = null;
+      const stitchSlots = {
+        '0.5': { type: 'none', el: null, url: null, w: 0, h: 0 },
+        '1':   { type: 'none', el: null, url: null, w: 0, h: 0, ox: 0, oy: 0, scale: 1.0 },
+        '3':   { type: 'none', el: null, url: null, w: 0, h: 0, ox: 0, oy: 0, scale: 1.0 }
+      };
+
+      // Shared Crosshair Points (normalized 0..1)
+      const pt = {
+        zoom: { x: 0.5, y: 0.5 },
+        burst: { x: 0.5, y: 0.5 },
+        spin: { x: 0.5, y: 0.5 }
+      };
+
+      // Preview Modal State
+      let modalBeforeCanvas = null;
+      let modalAfterCanvas = null;
+      let modalPrefix = 'render';
+
+      let toastTimer = null;
+      let lastTapTime = 0;
+
+      // =======================================================================
+      // 4. Utilities & Auto-Select Numeric Inputs
+      // =======================================================================
+      const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+
+      const parseNum = (el, fallback, min, max) => {
+        const val = parseFloat(String(el.value).replace(',', '.'));
+        if (Number.isNaN(val)) return fallback;
+        return clamp(val, min, max);
+      };
+
+      const showToast = (msg) => {
+        toastEl.textContent = msg;
+        toastEl.classList.add('show');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2100);
+      };
+
+      const setProgress = (pct, label) => {
+        progressFill.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`;
+        if (label) {
+          progressPill.textContent = label;
+          progressPill.style.display = 'block';
         } else {
-          const previewZ = currentMode === 'zoom' ? currentZoom : 1.0;
-          drawCenterZoom(ctx, canvas.width, canvas.height, previewZ, 1.0);
+          progressPill.style.display = 'none';
         }
       };
 
-      // =======================================================================
-      // 8. Video Recording (Zoom & Echo Modes, Scaled Bitrates)
-      // =======================================================================
-      const getVideoBitrate = () => {
-        if (outResMode === 'max') return 12000000;
-        if (outResMode === '1080p') return 8000000;
-        return 5000000; // 720p default
+      const triggerFlash = () => {
+        flashOverlay.style.opacity = '0.32';
+        setTimeout(() => { flashOverlay.style.opacity = '0'; }, 70);
       };
 
-      const updateRecButtonsUI = () => {
-        const zLbl = zRecBtn.querySelector('.rec-lbl');
-        const eLbl = eRecBtn.querySelector('.rec-lbl');
-        if (isRecording) {
-          zRecBtn.classList.add('recording');
-          eRecBtn.classList.add('recording');
-          if (zLbl) zLbl.textContent = 'Stop';
-          if (eLbl) eLbl.textContent = 'Stop Rec';
-        } else {
-          zRecBtn.classList.remove('recording');
-          eRecBtn.classList.remove('recording');
-          if (zLbl) zLbl.textContent = 'Rec';
-          if (eLbl) eLbl.textContent = 'Rec Video';
-        }
-      };
-
-      const startRecording = () => {
-        if (isRecording) return;
-        try {
-          const stream = canvas.captureStream(30);
-          const mimeCandidates = [
-            'video/mp4',
-            'video/webm;codecs=vp9',
-            'video/webm;codecs=vp8',
-            'video/webm'
-          ];
-          let selectedMime = '';
-          if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
-            for (const m of mimeCandidates) {
-              if (MediaRecorder.isTypeSupported(m)) {
-                selectedMime = m;
-                break;
-              }
-            }
-          }
-
-          const options = { videoBitsPerSecond: getVideoBitrate() };
-          if (selectedMime) options.mimeType = selectedMime;
-
-          recordedChunks = [];
-          mediaRecorder = new MediaRecorder(stream, options);
-          mediaRecorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      const setupAutoSelectInputs = () => {
+        document.querySelectorAll('.auto-select').forEach((input) => {
+          const selectAll = () => {
+            setTimeout(() => {
+              try {
+                input.select();
+                if (typeof input.setSelectionRange === 'function') {
+                  input.setSelectionRange(0, 999);
+                }
+              } catch (_) {}
+            }, 10);
           };
-          mediaRecorder.onstop = () => {
-            if (!recordedChunks.length) return;
-            const blobType = selectedMime || 'video/webm';
-            const ext = blobType.includes('mp4') ? 'mp4' : 'webm';
-            const blob = new Blob(recordedChunks, { type: blobType });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `creative_${currentMode}_${outResMode}_${Date.now()}.${ext}`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(url), 4000);
-            showToast(`Saved ${outResMode} video (.${ext})`);
-          };
-
-          mediaRecorder.start(250);
-          isRecording = true;
-          updateRecButtonsUI();
-          showToast('Recording started');
-        } catch (err) {
-          showDebugError(`Record error: ${err.message || err}`);
-        }
+          input.addEventListener('focus', selectAll);
+          input.addEventListener('click', selectAll);
+        });
       };
 
-      const stopRecording = () => {
-        if (!isRecording || !mediaRecorder) return;
-        try {
-          if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-        } catch (err) {
-          showDebugError(`Stop record error: ${err.message || err}`);
-        }
-        isRecording = false;
-        autoStartedRec = false;
-        updateRecButtonsUI();
-      };
-
-      // =======================================================================
-      // 9. Full-Resolution Photo Preview Modal
-      // =======================================================================
-      const openPhotoPreview = (fullCanvas, titleText, filePrefix) => {
-        fullCanvas.toBlob((blob) => {
-          if (!blob) {
-            showDebugError('Failed to encode full-res PNG');
+      const seekVideo = (video, timeSec) => {
+        return new Promise((resolve) => {
+          const target = clamp(timeSec, 0, Math.max(0, (video.duration || 0) - 0.001));
+          if (Math.abs(video.currentTime - target) < 0.008 && video.readyState >= 2) {
+            resolve();
             return;
           }
-          if (lastCapturedBlobUrl) URL.revokeObjectURL(lastCapturedBlobUrl);
-          lastCapturedBlobUrl = URL.createObjectURL(blob);
-          lastCapturedFilename = `${filePrefix}_${fullCanvas.width}x${fullCanvas.height}_${Date.now()}.png`;
-          previewTitle.textContent = titleText;
-          previewResBadge.textContent = `${fullCanvas.width}\u00D7${fullCanvas.height} PNG`;
-          previewImg.src = lastCapturedBlobUrl;
-          previewModal.classList.add('open');
-        }, 'image/png');
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            video.removeEventListener('seeked', finish);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 1500);
+          video.addEventListener('seeked', finish, { once: true });
+          video.currentTime = target;
+        });
       };
+
+      // =======================================================================
+      // 5. Resolution, Aspect & Lossless Crop Helpers
+      // =======================================================================
+      const formatResTag = (w, h) => {
+        const longSide = Math.max(w, h);
+        if (longSide >= 3800) return '4K';
+        if (longSide >= 2500) return '2.7K';
+        if (longSide >= 1900) return '1080p';
+        if (longSide >= 1200) return '720p';
+        return `${w}x${h}`;
+      };
+
+      const computeOutputSize = (w, h, resMode, aspect = 'orig') => {
+        if (!w || !h) return { outW: 1280, outH: 720, ceiling: 1.0, label: resMode };
+        let baseW = w;
+        let baseH = h;
+        if (aspect === '16:9') {
+          baseH = Math.round(baseW * 9 / 16);
+          if (baseH > h) { baseH = h; baseW = Math.round(baseH * 16 / 9); }
+        } else if (aspect === '9:16') {
+          baseW = Math.round(baseH * 9 / 16);
+          if (baseW > w) { baseW = w; baseH = Math.round(baseW * 16 / 9); }
+        } else if (aspect === '1:1') {
+          const side = Math.min(w, h);
+          baseW = side; baseH = side;
+        }
+
+        let outW = baseW;
+        let outH = baseH;
+        const isPortrait = baseH > baseW;
+
+        if (resMode === '1080p' || resMode === '720p') {
+          const tLong = resMode === '1080p' ? 1920 : 1280;
+          const tShort = resMode === '1080p' ? 1080 : 720;
+          if (isPortrait) {
+            outH = Math.min(baseH, tLong);
+            outW = Math.round(outH * (baseW / baseH));
+            if (outW > tShort) { outW = tShort; outH = Math.round(outW * (baseH / baseW)); }
+          } else {
+            outW = Math.min(baseW, tLong);
+            outH = Math.round(outW * (baseH / baseW));
+            if (outH > tShort) { outH = tShort; outW = Math.round(outH * (baseW / baseH)); }
+          }
+        }
+
+        outW = Math.max(2, outW - (outW % 2));
+        outH = Math.max(2, outH - (outH % 2));
+        const ceiling = Math.max(1.0, baseW / outW);
+        return { outW, outH, ceiling, label: resMode === 'max' ? 'Max' : resMode };
+      };
+
+      const getBitrate = (resMode) => {
+        if (resMode === '720p') return 5_000_000;
+        if (resMode === '1080p') return 8_000_000;
+        return 12_000_000;
+      };
+
+      const evaluateCurve = (fromZ, toZ, t, curve) => {
+        const u = clamp(t, 0, 1);
+        if (curve === 'linear') return fromZ + (toZ - fromZ) * u;
+        if (curve === 'optical') return fromZ * Math.pow(toZ / fromZ, u);
+        if (curve === 'fastStart') {
+          const e = 1 - Math.pow(1 - u, 4);
+          return fromZ * Math.pow(toZ / fromZ, e);
+        }
+        if (curve === 'easeInOut') {
+          const e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          return fromZ * Math.pow(toZ / fromZ, e);
+        }
+        return fromZ + (toZ - fromZ) * u;
+      };
+
+      const updateStatusBadge = (activeZ = null) => {
+        if (workspace === 'live') {
+          const vw = liveVideo.videoWidth;
+          const vh = liveVideo.videoHeight;
+          const inTag = vw && vh ? formatResTag(vw, vh) : '--';
+          if (mode === 'zoom') {
+            const isLossless = liveZoom <= liveLosslessCeiling + 0.01;
+            statusBadge.textContent = `${liveZoom.toFixed(2)}x | ${inTag}\u2192${lzOutRes.value} \u2264${liveLosslessCeiling.toFixed(1)}x`;
+            statusBadge.className = isLossless ? 'status-badge' : 'status-badge digital';
+          } else if (mode === 'echo') {
+            statusBadge.textContent = `ECHO ${parseFloat(leTrail.value).toFixed(2)} | ${inTag}\u2192${leOutRes.value}`;
+            statusBadge.className = 'status-badge';
+          } else {
+            statusBadge.textContent = vw && vh ? `${mode.toUpperCase()} | ${vw}\u00D7${vh} Full` : `${mode.toUpperCase()} | Full`;
+            statusBadge.className = 'status-badge';
+          }
+        } else {
+          if (mode === 'zoom' && pzMode === 'stitch') {
+            const loaded = ['0.5', '1', '3'].filter((k) => stitchSlots[k].type !== 'none');
+            const zTxt = activeZ !== null ? `${activeZ.toFixed(2)}x | ` : '';
+            statusBadge.textContent = loaded.length ? `${zTxt}Stitch (${loaded.join('/')})` : 'Load 0.5x / 1x / 3x';
+            statusBadge.className = loaded.length ? 'status-badge' : 'status-badge muted';
+          } else if (postMediaType === 'none') {
+            statusBadge.textContent = 'No Media Loaded';
+            statusBadge.className = 'status-badge muted';
+          } else if (mode === 'zoom' || mode === 'echo') {
+            const resMode = mode === 'zoom' ? pzOutRes.value : peOutRes.value;
+            const { ceiling, label } = computeOutputSize(postSrcW, postSrcH, resMode, mode === 'zoom' ? pzAspect.value : 'orig');
+            const inTag = formatResTag(postSrcW, postSrcH);
+            const zCheck = activeZ !== null ? activeZ : parseNum(pzEnd, 3.0, 1.0, 8.0);
+            const isLossless = mode === 'echo' || zCheck <= ceiling + 0.02;
+            const zTxt = (mode === 'zoom' && activeZ !== null) ? `${activeZ.toFixed(2)}x | ` : '';
+            statusBadge.textContent = `${zTxt}${inTag}\u2192${label} \u2264${ceiling.toFixed(1)}x`;
+            statusBadge.className = isLossless ? 'status-badge' : 'status-badge digital';
+          } else {
+            statusBadge.textContent = `${postSrcW}\u00D7${postSrcH} Full Photo`;
+            statusBadge.className = 'status-badge';
+          }
+        }
+      };
+
+      // =======================================================================
+      // 6. Tap-to-Set Reticle (Burst / Spin / Zoom Target)
+      // =======================================================================
+      const getDisplayedCanvasRect = () => {
+        const rect = mainCanvas.getBoundingClientRect();
+        const cw = mainCanvas.width || 1280;
+        const ch = mainCanvas.height || 720;
+        const cAspect = cw / ch;
+        const eAspect = rect.width / Math.max(1, rect.height);
+        let dw = rect.width, dh = rect.height, ox = rect.left, oy = rect.top;
+        if (eAspect > cAspect) {
+          dw = rect.height * cAspect;
+          ox = rect.left + (rect.width - dw) / 2;
+        } else {
+          dh = rect.width / cAspect;
+          oy = rect.top + (rect.height - dh) / 2;
+        }
+        return { left: ox, top: oy, width: dw, height: dh };
+      };
+
+      const updateReticle = () => {
+        const showForZoom = (workspace === 'post' && mode === 'zoom' && pzMode === 'single' && postMediaType !== 'none');
+        const showForBurstSpin = (mode === 'burst' || mode === 'spin') && (workspace === 'live' ? Boolean(liveStream) : postMediaType !== 'none');
+        if (isBusy || (!showForZoom && !showForBurstSpin)) {
+          reticle.style.display = 'none';
+          return;
+        }
+        const box = getDisplayedCanvasRect();
+        const p = mode === 'zoom' ? pt.zoom : (mode === 'spin' ? pt.spin : pt.burst);
+        reticle.classList.remove('spin', 'zoom');
+        if (mode === 'spin') reticle.classList.add('spin');
+        else if (mode === 'zoom') reticle.classList.add('zoom');
+        reticle.style.left = `${box.left + p.x * box.width}px`;
+        reticle.style.top = `${box.top + p.y * box.height}px`;
+        reticle.style.display = 'block';
+      };
+
+      mainCanvas.addEventListener('click', (e) => {
+        if (isBusy) return;
+        const canTap = (mode === 'burst' || mode === 'spin' || (workspace === 'post' && mode === 'zoom' && pzMode === 'single'));
+        if (!canTap) return;
+        if (workspace === 'post' && postMediaType === 'none') return;
+
+        const now = performance.now();
+        const isDouble = (now - lastTapTime) < 280;
+        lastTapTime = now;
+
+        const targetPt = mode === 'zoom' ? pt.zoom : (mode === 'spin' ? pt.spin : pt.burst);
+        if (isDouble) {
+          targetPt.x = 0.5;
+          targetPt.y = 0.5;
+          showToast('Crosshair centered');
+        } else {
+          const box = getDisplayedCanvasRect();
+          const minM = mode === 'spin' ? 0.15 : 0.1;
+          const maxM = mode === 'spin' ? 0.85 : 0.9;
+          targetPt.x = clamp((e.clientX - box.left) / Math.max(1, box.width), minM, maxM);
+          targetPt.y = clamp((e.clientY - box.top) / Math.max(1, box.height), minM, maxM);
+        }
+        updateReticle();
+      });
+
+      window.addEventListener('resize', () => {
+        if (workspace === 'live') updateLiveCanvasSize();
+        updateReticle();
+      });
+
+      // =======================================================================
+      // 7. Photo Preview Modal with Interactive Before/After Split
+      // =======================================================================
+      const drawCompareCanvas = () => {
+        if (!modalAfterCanvas) return;
+        const W = modalAfterCanvas.width;
+        const H = modalAfterCanvas.height;
+        const maxDim = 1400;
+        const scale = Math.min(1, maxDim / Math.max(W, H));
+        const cw = Math.max(2, Math.round(W * scale));
+        const ch = Math.max(2, Math.round(H * scale));
+        if (compareCanvas.width !== cw || compareCanvas.height !== ch) {
+          compareCanvas.width = cw;
+          compareCanvas.height = ch;
+        }
+
+        const splitPct = clamp(parseInt(compareSlider.value, 10) || 50, 0, 100);
+        const splitX = Math.round((splitPct / 100) * cw);
+
+        // Right side: After
+        cmpCtx.drawImage(modalAfterCanvas, 0, 0, cw, ch);
+
+        // Left side: Before (if available)
+        if (modalBeforeCanvas && splitX > 0) {
+          cmpCtx.save();
+          cmpCtx.beginPath();
+          cmpCtx.rect(0, 0, splitX, ch);
+          cmpCtx.clip();
+          cmpCtx.drawImage(modalBeforeCanvas, 0, 0, cw, ch);
+          cmpCtx.restore();
+        }
+
+        // Divider line
+        cmpCtx.save();
+        cmpCtx.strokeStyle = 'rgba(255,255,255,0.85)';
+        cmpCtx.lineWidth = 2;
+        cmpCtx.beginPath();
+        cmpCtx.moveTo(splitX, 0);
+        cmpCtx.lineTo(splitX, ch);
+        cmpCtx.stroke();
+        cmpCtx.restore();
+      };
+
+      const openPhotoModal = (beforeCanvas, afterCanvas, title, prefix) => {
+        modalBeforeCanvas = beforeCanvas;
+        modalAfterCanvas = afterCanvas;
+        modalPrefix = prefix;
+        previewTitle.textContent = title;
+        previewResBadge.textContent = `${afterCanvas.width}\u00D7${afterCanvas.height}`;
+        compareSlider.value = '50';
+        compareVal.textContent = '50%';
+        previewModal.classList.add('open');
+        drawCompareCanvas();
+      };
+
+      compareSlider.addEventListener('input', () => {
+        compareVal.textContent = `${compareSlider.value}%`;
+        drawCompareCanvas();
+      });
+
+      exportFormat.addEventListener('change', () => {
+        const isJpeg = exportFormat.value === 'image/jpeg';
+        jpegQualWrap.style.opacity = isJpeg ? '1' : '0.4';
+        jpegQualWrap.style.pointerEvents = isJpeg ? 'auto' : 'none';
+      });
+
+      jpegQual.addEventListener('input', () => {
+        jpegQualVal.textContent = `${jpegQual.value}%`;
+      });
 
       previewCloseBtn.addEventListener('click', () => {
         previewModal.classList.remove('open');
-        previewImg.src = '';
+        modalBeforeCanvas = null;
+        modalAfterCanvas = null;
       });
 
       previewSaveBtn.addEventListener('click', () => {
-        if (!lastCapturedBlobUrl) return;
-        const a = document.createElement('a');
-        a.href = lastCapturedBlobUrl;
-        a.download = lastCapturedFilename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        showToast('Saved full-res PNG');
-      });
+        if (!modalAfterCanvas) return;
+        const mime = exportFormat.value;
+        const ext = mime === 'image/jpeg' ? 'jpg' : 'png';
+        const qual = clamp(parseInt(jpegQual.value, 10) || 92, 50, 100) / 100;
+        const fname = `${modalPrefix}_${modalAfterCanvas.width}x${modalAfterCanvas.height}_${Date.now()}.${ext}`;
 
-      // =======================================================================
-      // 10. Mode 1: Zoom Controls
-      // =======================================================================
-      const syncOutRes = (val) => {
-        if (isRecording) {
-          showToast('Stop recording before changing resolution');
-          zOutRes.value = outResMode;
-          eOutRes.value = outResMode;
-          return;
-        }
-        outResMode = val;
-        zOutRes.value = val;
-        eOutRes.value = val;
-        updateCanvasResolution();
-      };
-
-      zOutRes.addEventListener('change', () => syncOutRes(zOutRes.value));
-      eOutRes.addEventListener('change', () => syncOutRes(eOutRes.value));
-
-      const triggerZoomAnim = (fromZ, toZ) => {
-        const durSec = parseNum(zSec, 4.0, 0.2, 60.0);
-        zoomAnimFrom = fromZ;
-        zoomAnimTo = toZ;
-        zoomAnimDurationMs = durSec * 1000;
-        zoomAnimStartTs = performance.now();
-        currentZoom = fromZ;
-        isAnimatingZoom = true;
-        progressFill.style.width = '0%';
-        updateHUD();
-
-        if (zAutoRec.checked && !isRecording) {
-          autoStartedRec = true;
-          startRecording();
-        }
-      };
-
-      zPlayInBtn.addEventListener('click', () => {
-        triggerZoomAnim(parseNum(zStart, 1.0, 1.0, 8.0), parseNum(zEnd, 3.0, 1.0, 8.0));
-      });
-
-      zRevBtn.addEventListener('click', () => {
-        const s = parseNum(zStart, 1.0, 1.0, 8.0);
-        const e = parseNum(zEnd, 3.0, 1.0, 8.0);
-        const fromZ = Math.abs(currentZoom - s) > 0.05 ? currentZoom : e;
-        triggerZoomAnim(fromZ, s);
-      });
-
-      zStopBtn.addEventListener('click', () => {
-        isAnimatingZoom = false;
-        currentZoom = parseNum(zStart, 1.0, 1.0, 8.0);
-        progressFill.style.width = '0%';
-        updateHUD();
-        if (autoStartedRec && isRecording) stopRecording();
-      });
-
-      zSlider.addEventListener('input', () => {
-        isAnimatingZoom = false;
-        currentZoom = clamp(parseFloat(zSlider.value) || 1.0, 1.0, 8.0);
-        progressFill.style.width = '0%';
-        updateHUD();
-      });
-
-      zRecBtn.addEventListener('click', () => {
-        if (isRecording) stopRecording();
-        else startRecording();
-      });
-
-      // =======================================================================
-      // 11. Shared Tap-to-Focus / Tap-to-Pivot Reticle
-      // =======================================================================
-      const getContainedVideoRect = () => {
-        const rect = canvas.getBoundingClientRect();
-        const cw = canvas.width || 16;
-        const ch = canvas.height || 9;
-        const canvasAspect = cw / ch;
-        const boxAspect = rect.width / rect.height;
-
-        let drawW, drawH, offsetX, offsetY;
-        if (boxAspect > canvasAspect) {
-          drawH = rect.height;
-          drawW = drawH * canvasAspect;
-          offsetX = rect.left + (rect.width - drawW) * 0.5;
-          offsetY = rect.top;
-        } else {
-          drawW = rect.width;
-          drawH = drawW / canvasAspect;
-          offsetX = rect.left;
-          offsetY = rect.top + (rect.height - drawH) * 0.5;
-        }
-        return { drawW, drawH, offsetX, offsetY };
-      };
-
-      const updateReticlePosition = () => {
-        if (currentMode !== 'burst' && currentMode !== 'spin') {
-          focusReticle.style.display = 'none';
-          return;
-        }
-        const { drawW, drawH, offsetX, offsetY } = getContainedVideoRect();
-        focusReticle.style.display = 'block';
-        if (currentMode === 'spin') {
-          focusReticle.classList.add('spin-pivot');
-          focusReticle.style.left = `${offsetX + spinPivotX * drawW}px`;
-          focusReticle.style.top = `${offsetY + spinPivotY * drawH}px`;
-        } else {
-          focusReticle.classList.remove('spin-pivot');
-          focusReticle.style.left = `${offsetX + burstFocalX * drawW}px`;
-          focusReticle.style.top = `${offsetY + burstFocalY * drawH}px`;
-        }
-      };
-
-      canvas.addEventListener('click', (e) => {
-        if ((currentMode !== 'burst' && currentMode !== 'spin') || isProcessing) return;
-        const now = performance.now();
-        if (now - lastTapTime < 300) {
-          if (currentMode === 'burst') {
-            burstFocalX = 0.5;
-            burstFocalY = 0.5;
-            showToast('Focal point centered');
-          } else {
-            spinPivotX = 0.5;
-            spinPivotY = 0.5;
-            showToast('Spin pivot centered');
+        modalAfterCanvas.toBlob((blob) => {
+          if (!blob) {
+            showDebugError('Failed to encode photo.');
+            return;
           }
-          updateReticlePosition();
-          lastTapTime = 0;
-          return;
-        }
-        lastTapTime = now;
-
-        const { drawW, drawH, offsetX, offsetY } = getContainedVideoRect();
-        const rawX = (e.clientX - offsetX) / drawW;
-        const rawY = (e.clientY - offsetY) / drawH;
-
-        if (currentMode === 'burst') {
-          burstFocalX = clamp(rawX, 0.05, 0.95);
-          burstFocalY = clamp(rawY, 0.05, 0.95);
-        } else {
-          // Clamp spin pivot between 0.15 and 0.85 so overscan stays clean
-          spinPivotX = clamp(rawX, 0.15, 0.85);
-          spinPivotY = clamp(rawY, 0.15, 0.85);
-        }
-        updateReticlePosition();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fname;
+          document.body.appendChild(a);
+          a.click();
+          setTimeout(() => {
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          }, 1500);
+          showToast(`Saved ${ext.toUpperCase()} (${modalAfterCanvas.width}\u00D7${modalAfterCanvas.height})`);
+        }, mime, qual);
       });
 
       // =======================================================================
-      // 12. Mode 2: Full-Res Natural Optical Zoom Burst (NO Circular Anchor Mask)
+      // 8. Shared Creative Photo Algorithms (Burst, Spin, Strobo)
       // =======================================================================
-      bResetFocusBtn.addEventListener('click', () => {
-        burstFocalX = 0.5;
-        burstFocalY = 0.5;
-        updateReticlePosition();
-        showToast('Focal point centered');
-      });
-
-      bDirBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          bDirBtns.forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          burstDir = btn.getAttribute('data-bdir');
-        });
-      });
-
       const drawFocalScaled = (targetCtx, src, W, H, scale, fx, fy, alpha) => {
-        // Scale always >= 1.0 so no black borders ever appear regardless of direction or focal point
         const s = Math.max(1.0, scale);
         const sw = W / s;
         const sh = H / s;
         const sx = fx * W * (1 - 1 / s);
         const sy = fy * H * (1 - 1 / s);
-
         targetCtx.save();
         targetCtx.imageSmoothingEnabled = true;
         targetCtx.imageSmoothingQuality = 'high';
@@ -1331,136 +2201,104 @@
         targetCtx.restore();
       };
 
-      bShootBtn.addEventListener('click', async () => {
-        if (isProcessing || sourceVideo.readyState < 2) return;
-        const W = sourceVideo.videoWidth;
-        const H = sourceVideo.videoHeight;
-        if (!W || !H) return;
+      const renderZoomBurst = async (srcCanvas, opts) => {
+        const W = srcCanvas.width;
+        const H = srcCanvas.height;
+        const { factor, steps, holdPct, dir, glowPct, fx, fy, contrast = 0, vignette = 0 } = opts;
 
-        isProcessing = true;
-        bShootBtn.disabled = true;
-        updateHUD();
+        const streakCanvas = document.createElement('canvas');
+        streakCanvas.width = W;
+        streakCanvas.height = H;
+        const sCtx = streakCanvas.getContext('2d', { alpha: false });
 
-        try {
-          const strength = parseNum(bStrength, 1.6, 1.15, 3.0);
-          const steps = Math.round(parseNum(bSteps, 72, 24, 120));
-
-          setProgress(2, 'Capturing full-res frame...');
-          await nextFrame();
-
-          const srcCanvas = document.createElement('canvas');
-          srcCanvas.width = W;
-          srcCanvas.height = H;
-          srcCanvas.getContext('2d', { alpha: false }).drawImage(sourceVideo, 0, 0, W, H);
-
-          const streakCanvas = document.createElement('canvas');
-          streakCanvas.width = W;
-          streakCanvas.height = H;
-          const streakCtx = streakCanvas.getContext('2d', { alpha: false });
-
-          const startS = burstDir === 'in' ? 1.0 : strength;
-          const endS = burstDir === 'in' ? strength : 1.0;
-
-          // Pure geometric convergence at (burstFocalX, burstFocalY)
-          for (let i = 0; i < steps; i++) {
-            const t = i / (steps - 1);
-            const s = startS * Math.pow(endS / startS, t);
-            const alpha = 1 / (i + 1);
-            drawFocalScaled(streakCtx, srcCanvas, W, H, s, burstFocalX, burstFocalY, alpha);
-
-            if (i % 12 === 0 || i === steps - 1) {
-              setProgress(((i + 1) / steps) * 92, `Burst ${i + 1}/${steps}`);
-              await nextFrame();
-            }
+        for (let i = 0; i < steps; i++) {
+          const t = steps > 1 ? i / (steps - 1) : 0;
+          let s = 1.0;
+          if (dir === 'in') {
+            s = Math.pow(factor, t);
+          } else if (dir === 'out') {
+            s = factor * Math.pow(1 / factor, t);
+          } else {
+            // Both: half steps in, half steps out (clamped >= 1.0)
+            const half = Math.floor(steps / 2);
+            const u = i < half ? (i / Math.max(1, half - 1)) : ((i - half) / Math.max(1, steps - half - 1));
+            s = i < half ? Math.pow(factor, u) : Math.pow(factor, 1 - u);
           }
-
-          // Subtle 12% screen highlight pass for luminous streaks (no circular anchor patch)
-          const resultCanvas = document.createElement('canvas');
-          resultCanvas.width = W;
-          resultCanvas.height = H;
-          const resultCtx = resultCanvas.getContext('2d', { alpha: false });
-          resultCtx.drawImage(streakCanvas, 0, 0);
-
-          resultCtx.save();
-          resultCtx.globalCompositeOperation = 'screen';
-          resultCtx.globalAlpha = 0.12;
-          resultCtx.drawImage(streakCanvas, 0, 0);
-          resultCtx.restore();
-
-          setProgress(100, 'Encoding PNG...');
-          await nextFrame();
-          openPhotoPreview(resultCanvas, `Zoom Burst (${burstDir === 'in' ? 'In' : 'Out'})`, 'zoom_burst');
-        } catch (err) {
-          showDebugError(`Burst error: ${err.message || err}`);
-        } finally {
-          isProcessing = false;
-          bShootBtn.disabled = false;
-          setProgress(0, null);
-          updateHUD();
+          drawFocalScaled(sCtx, srcCanvas, W, H, s, fx, fy, 1 / (i + 1));
+          if (i % 12 === 0 || i === steps - 1) {
+            setProgress(((i + 1) / steps) * 90, `Burst ${i + 1}/${steps}`);
+            await nextFrame();
+          }
         }
-      });
 
-      // =======================================================================
-      // 13. Mode 3: Full-Res Natural Spin (Live Multi-Frame vs GPU, NO Anchor Mask)
-      // =======================================================================
-      const syncSpinEngineUI = () => {
-        if (sEngine.value === 'gpu') {
-          sSecField.classList.add('disabled');
-          sSec.disabled = true;
-        } else {
-          sSecField.classList.remove('disabled');
-          sSec.disabled = false;
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = W;
+        outCanvas.height = H;
+        const oCtx = outCanvas.getContext('2d', { alpha: false });
+        if (contrast !== 0) {
+          oCtx.filter = `contrast(${100 + contrast}%)`;
         }
+        oCtx.drawImage(streakCanvas, 0, 0);
+        oCtx.filter = 'none';
+
+        // DSLR Hold-and-Zoom full-frame base exposure (NO circular mask)
+        if (holdPct > 0) {
+          oCtx.save();
+          oCtx.globalAlpha = holdPct / 100;
+          oCtx.drawImage(srcCanvas, 0, 0);
+          oCtx.restore();
+        }
+
+        // Subtle luminous highlight glow
+        if (glowPct > 0) {
+          oCtx.save();
+          oCtx.globalCompositeOperation = 'screen';
+          oCtx.globalAlpha = clamp(glowPct, 0, 50) / 100;
+          oCtx.drawImage(streakCanvas, 0, 0);
+          oCtx.restore();
+        }
+
+        // Optional radial vignette
+        if (vignette > 0) {
+          const cx = fx * W;
+          const cy = fy * H;
+          const maxR = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy));
+          const grad = oCtx.createRadialGradient(cx, cy, maxR * 0.35, cx, cy, maxR);
+          grad.addColorStop(0, 'rgba(0,0,0,0)');
+          grad.addColorStop(1, `rgba(0,0,0,${clamp(vignette, 0, 80) / 100})`);
+          oCtx.fillStyle = grad;
+          oCtx.fillRect(0, 0, W, H);
+        }
+
+        return outCanvas;
       };
 
-      sEngine.addEventListener('change', syncSpinEngineUI);
-      syncSpinEngineUI();
-
-      sDirBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          sDirBtns.forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          spinDir = btn.getAttribute('data-sdir');
-        });
-      });
-
-      sResetPivotBtn.addEventListener('click', () => {
-        spinPivotX = 0.5;
-        spinPivotY = 0.5;
-        updateReticlePosition();
-        showToast('Spin pivot centered');
-      });
-
-      // Exact dynamic overscan for arbitrary pivot (px, py) and angle range [0, maxRad]
-      const computeArbitraryPivotOverscan = (W, H, px, py, maxRad, sign) => {
+      const computeArbitraryPivotOverscan = (W, H, px, py, maxRad, dir) => {
         const cx = px * W;
         const cy = py * H;
-        const corners = [
-          [0, 0],
-          [W, 0],
-          [0, H],
-          [W, H]
-        ];
+        const corners = [[0, 0], [W, 0], [0, H], [W, H]];
         const samples = Math.max(12, Math.ceil((Math.abs(maxRad) * 180) / Math.PI / 2));
         let reqScale = 1.0;
 
-        for (let s = 0; s <= samples; s++) {
-          const alpha = (maxRad * s / samples) * sign;
+        const testAngle = (alpha) => {
           const cosA = Math.cos(alpha);
           const sinA = Math.sin(alpha);
-
           for (let c = 0; c < 4; c++) {
             const dx = corners[c][0] - cx;
             const dy = corners[c][1] - cy;
             const rx = dx * cosA + dy * sinA;
             const ry = -dx * sinA + dy * cosA;
-
             if (rx < 0) reqScale = Math.max(reqScale, -rx / cx);
             else if (rx > 0) reqScale = Math.max(reqScale, rx / (W - cx));
-
             if (ry < 0) reqScale = Math.max(reqScale, -ry / cy);
             else if (ry > 0) reqScale = Math.max(reqScale, ry / (H - cy));
           }
+        };
+
+        for (let s = 0; s <= samples; s++) {
+          const a = maxRad * (s / samples);
+          if (dir === 'cw' || dir === 'both') testAngle(a);
+          if (dir === 'ccw' || dir === 'both') testAngle(-a);
         }
         return reqScale * 1.015;
       };
@@ -1479,119 +2317,13 @@
         targetCtx.restore();
       };
 
-      sShootBtn.addEventListener('click', async () => {
-        if (isProcessing || sourceVideo.readyState < 2) return;
-        const W = sourceVideo.videoWidth;
-        const H = sourceVideo.videoHeight;
-        if (!W || !H) return;
+      const getSpinAngleForFrac = (frac, maxRad, dir) => {
+        if (dir === 'cw') return maxRad * frac;
+        if (dir === 'ccw') return -maxRad * frac;
+        return maxRad * (frac * 2 - 1); // Both: -maxRad .. +maxRad
+      };
 
-        isProcessing = true;
-        sShootBtn.disabled = true;
-        updateHUD();
-
-        try {
-          const engine = sEngine.value; // 'live' or 'gpu'
-          const frames = Math.round(parseNum(sFrames, 24, 4, 120));
-          const deg = parseNum(sAngle, 25, 5, 180);
-          const durSec = parseNum(sSec, 1.5, 0.2, 15.0);
-          const sign = spinDir === 'cw' ? 1 : -1;
-          const maxRad = (deg * Math.PI) / 180;
-          const px = clamp(spinPivotX, 0.15, 0.85);
-          const py = clamp(spinPivotY, 0.15, 0.85);
-          const overscan = computeArbitraryPivotOverscan(W, H, px, py, maxRad, sign);
-
-          const streakCanvas = document.createElement('canvas');
-          streakCanvas.width = W;
-          streakCanvas.height = H;
-          const streakCtx = streakCanvas.getContext('2d', { alpha: false });
-
-          if (engine === 'gpu') {
-            // GPU (Single Frame): capture 1 full-res frame and rotate N micro-steps
-            setProgress(2, 'Capturing full-res frame...');
-            await nextFrame();
-
-            const srcCanvas = document.createElement('canvas');
-            srcCanvas.width = W;
-            srcCanvas.height = H;
-            srcCanvas.getContext('2d', { alpha: false }).drawImage(sourceVideo, 0, 0, W, H);
-
-            for (let i = 0; i < frames; i++) {
-              const t = frames > 1 ? i / (frames - 1) : 0;
-              const angle = maxRad * t * sign;
-              const alpha = 1 / (i + 1);
-              drawRotatedAroundPivot(streakCtx, srcCanvas, W, H, px, py, angle, overscan, alpha);
-
-              if (i % 6 === 0 || i === frames - 1) {
-                setProgress(((i + 1) / frames) * 92, `GPU Spin ${i + 1}/${frames}`);
-                await nextFrame();
-              }
-            }
-          } else {
-            // Live (Multi-Frame): capture N real live frames evenly paced across durSec
-            spinPreviewCanvas = document.createElement('canvas');
-            spinPreviewCanvas.width = canvas.width;
-            spinPreviewCanvas.height = canvas.height;
-            const prevCtx = spinPreviewCanvas.getContext('2d', { alpha: false });
-
-            const startTime = performance.now();
-            const totalMs = durSec * 1000;
-
-            for (let i = 0; i < frames; i++) {
-              const targetMs = frames > 1 ? (i / (frames - 1)) * totalMs : 0;
-              const waitMs = targetMs - (performance.now() - startTime);
-              if (waitMs > 4) {
-                await sleep(waitMs);
-              } else {
-                await nextFrame();
-              }
-
-              const t = frames > 1 ? i / (frames - 1) : 0;
-              const angle = maxRad * t * sign;
-              const alpha = 1 / (i + 1);
-
-              drawRotatedAroundPivot(streakCtx, sourceVideo, W, H, px, py, angle, overscan, alpha);
-
-              // Update live viewfinder preview so user sees swirl building in real time
-              prevCtx.drawImage(streakCanvas, 0, 0, spinPreviewCanvas.width, spinPreviewCanvas.height);
-              setProgress(((i + 1) / frames) * 92, `Live Spin ${i + 1}/${frames}`);
-            }
-          }
-
-          // Subtle 10% screen highlight pass (no circular anchor patch)
-          const resultCanvas = document.createElement('canvas');
-          resultCanvas.width = W;
-          resultCanvas.height = H;
-          const resultCtx = resultCanvas.getContext('2d', { alpha: false });
-          resultCtx.drawImage(streakCanvas, 0, 0);
-
-          resultCtx.save();
-          resultCtx.globalCompositeOperation = 'screen';
-          resultCtx.globalAlpha = 0.10;
-          resultCtx.drawImage(streakCanvas, 0, 0);
-          resultCtx.restore();
-
-          setProgress(100, 'Encoding PNG...');
-          await nextFrame();
-          const label = engine === 'live' ? `Live Spin (${frames}f, ${deg}\u00B0)` : `GPU Spin (${frames}f, ${deg}\u00B0)`;
-          openPhotoPreview(resultCanvas, label, `spin_${engine}`);
-        } catch (err) {
-          showDebugError(`Spin error: ${err.message || err}`);
-        } finally {
-          spinPreviewCanvas = null;
-          isProcessing = false;
-          sShootBtn.disabled = false;
-          setProgress(0, null);
-          updateHUD();
-        }
-      });
-
-      // =======================================================================
-      // 14. Mode 4: Full-Res Stroboscopic Flash Photo
-      // =======================================================================
-      stSensSlider.addEventListener('input', () => {
-        stSensVal.textContent = stSensSlider.value;
-      });
-
+      // Strobo Mask Processing (box blur, N-pass dilation, N-pass feather)
       const boxBlurRGBA = (src, w, h) => {
         const dst = new Uint8ClampedArray(src.length);
         for (let y = 0; y < h; y++) {
@@ -1605,330 +2337,1508 @@
               const row = ky * w;
               for (let kx = x0; kx <= x2; kx++) {
                 const idx = (row + kx) * 4;
-                r += src[idx];
-                g += src[idx + 1];
-                b += src[idx + 2];
+                r += src[idx]; g += src[idx + 1]; b += src[idx + 2];
               }
             }
-            const outIdx = (y * w + x) * 4;
-            dst[outIdx] = (r / 9) | 0;
-            dst[outIdx + 1] = (g / 9) | 0;
-            dst[outIdx + 2] = (b / 9) | 0;
-            dst[outIdx + 3] = 255;
+            const out = (y * w + x) * 4;
+            dst[out] = (r / 9) | 0;
+            dst[out + 1] = (g / 9) | 0;
+            dst[out + 2] = (b / 9) | 0;
+            dst[out + 3] = 255;
           }
         }
         return dst;
       };
 
-      const dilateAndBlurAlpha = (mask, w, h) => {
-        const dilated = new Uint8ClampedArray(w * h);
-        for (let y = 0; y < h; y++) {
-          const y0 = y > 0 ? y - 1 : 0;
-          const y2 = y < h - 1 ? y + 1 : h - 1;
-          for (let x = 0; x < w; x++) {
-            const x0 = x > 0 ? x - 1 : 0;
-            const x2 = x < w - 1 ? x + 1 : w - 1;
-            let maxV = 0;
-            for (let ky = y0; ky <= y2; ky++) {
-              const row = ky * w;
-              for (let kx = x0; kx <= x2; kx++) {
-                const v = mask[row + kx];
-                if (v > maxV) maxV = v;
+      const processMask = (mask, w, h, dilatePasses, featherPasses) => {
+        let cur = mask;
+        for (let d = 0; d < dilatePasses; d++) {
+          const next = new Uint8ClampedArray(w * h);
+          for (let y = 0; y < h; y++) {
+            const y0 = y > 0 ? y - 1 : 0;
+            const y2 = y < h - 1 ? y + 1 : h - 1;
+            for (let x = 0; x < w; x++) {
+              const x0 = x > 0 ? x - 1 : 0;
+              const x2 = x < w - 1 ? x + 1 : w - 1;
+              let maxV = 0;
+              for (let ky = y0; ky <= y2; ky++) {
+                const row = ky * w;
+                for (let kx = x0; kx <= x2; kx++) {
+                  const v = cur[row + kx];
+                  if (v > maxV) maxV = v;
+                }
               }
+              next[y * w + x] = maxV;
             }
-            dilated[y * w + x] = maxV;
           }
+          cur = next;
         }
-
-        const blurred = new Uint8ClampedArray(w * h);
-        for (let y = 0; y < h; y++) {
-          const y0 = y > 0 ? y - 1 : 0;
-          const y2 = y < h - 1 ? y + 1 : h - 1;
-          for (let x = 0; x < w; x++) {
-            const x0 = x > 0 ? x - 1 : 0;
-            const x2 = x < w - 1 ? x + 1 : w - 1;
-            let sum = 0;
-            for (let ky = y0; ky <= y2; ky++) {
-              const row = ky * w;
-              for (let kx = x0; kx <= x2; kx++) {
-                sum += dilated[row + kx];
+        for (let f = 0; f < featherPasses; f++) {
+          const next = new Uint8ClampedArray(w * h);
+          for (let y = 0; y < h; y++) {
+            const y0 = y > 0 ? y - 1 : 0;
+            const y2 = y < h - 1 ? y + 1 : h - 1;
+            for (let x = 0; x < w; x++) {
+              const x0 = x > 0 ? x - 1 : 0;
+              const x2 = x < w - 1 ? x + 1 : w - 1;
+              let sum = 0;
+              for (let ky = y0; ky <= y2; ky++) {
+                const row = ky * w;
+                for (let kx = x0; kx <= x2; kx++) sum += cur[row + kx];
               }
+              next[y * w + x] = (sum / 9) | 0;
             }
-            blurred[y * w + x] = (sum / 9) | 0;
           }
+          cur = next;
         }
-        return blurred;
+        return cur;
       };
 
-      stSetBgBtn.addEventListener('click', async () => {
-        if (isProcessing || sourceVideo.readyState < 2) return;
-        const W = sourceVideo.videoWidth;
-        const H = sourceVideo.videoHeight;
-        if (!W || !H) return;
+      const compositeStroboShot = (compCtx, shotCanvas, bgSmall, sw, sh, opts) => {
+        const W = shotCanvas.width;
+        const H = shotCanvas.height;
+        const { blend, thresh, dilate, feather, opacity } = opts;
 
-        isProcessing = true;
-        stSetBgBtn.disabled = true;
-        stShootBtn.disabled = true;
-
-        try {
-          setProgress(10, 'Averaging 4 BG frames...');
-          const bg = document.createElement('canvas');
-          bg.width = W;
-          bg.height = H;
-          const bgCtx = bg.getContext('2d', { alpha: false });
-
-          for (let i = 0; i < 4; i++) {
-            bgCtx.globalAlpha = 1 / (i + 1);
-            bgCtx.drawImage(sourceVideo, 0, 0, W, H);
-            setProgress(((i + 1) / 4) * 100, `BG frame ${i + 1}/4`);
-            await sleep(45);
-          }
-          bgCtx.globalAlpha = 1.0;
-
-          stroboSmallW = 320;
-          stroboSmallH = Math.max(2, Math.round((320 * H) / W));
-          const smallCanvas = document.createElement('canvas');
-          smallCanvas.width = stroboSmallW;
-          smallCanvas.height = stroboSmallH;
-          const sCtx = smallCanvas.getContext('2d', { willReadFrequently: true });
-          sCtx.drawImage(bg, 0, 0, stroboSmallW, stroboSmallH);
-          const rawSmall = sCtx.getImageData(0, 0, stroboSmallW, stroboSmallH).data;
-
-          stroboBgCanvas = bg;
-          stroboBgSmall = boxBlurRGBA(rawSmall, stroboSmallW, stroboSmallH);
-
-          stBgBadge.textContent = 'BG Ready';
-          stBgBadge.classList.add('ready');
-          showToast(`Clean BG ready (${W}\u00D7${H})`);
-        } catch (err) {
-          showDebugError(`BG capture error: ${err.message || err}`);
-        } finally {
-          isProcessing = false;
-          stSetBgBtn.disabled = false;
-          stShootBtn.disabled = false;
-          setProgress(0, null);
-        }
-      });
-
-      stShootBtn.addEventListener('click', async () => {
-        if (isProcessing || sourceVideo.readyState < 2) return;
-        const W = sourceVideo.videoWidth;
-        const H = sourceVideo.videoHeight;
-        if (!W || !H) return;
-
-        const mode = stBlend.value;
-        if (mode === 'smart' && (!stroboBgCanvas || stroboBgCanvas.width !== W || stroboBgCanvas.height !== H)) {
-          showToast('Tap "1. Set BG" first for Smart Diff');
+        if (blend !== 'smart') {
+          compCtx.save();
+          compCtx.globalCompositeOperation = blend;
+          compCtx.globalAlpha = opacity;
+          compCtx.drawImage(shotCanvas, 0, 0);
+          compCtx.restore();
           return;
         }
 
-        isProcessing = true;
-        stSetBgBtn.disabled = true;
-        stShootBtn.disabled = true;
-        updateHUD();
+        const smallC = document.createElement('canvas');
+        smallC.width = sw;
+        smallC.height = sh;
+        const sCtx = smallC.getContext('2d', { willReadFrequently: true });
+        sCtx.drawImage(shotCanvas, 0, 0, sw, sh);
+        const shotSmall = boxBlurRGBA(sCtx.getImageData(0, 0, sw, sh).data, sw, sh);
 
+        const rawMask = new Uint8ClampedArray(sw * sh);
+        const lowT = thresh;
+        const highT = thresh + 22;
+        const invSpan = 1 / (highT - lowT);
+
+        for (let p = 0, m = 0; p < shotSmall.length; p += 4, m++) {
+          const dr = Math.abs(shotSmall[p] - bgSmall[p]);
+          const dg = Math.abs(shotSmall[p + 1] - bgSmall[p + 1]);
+          const db = Math.abs(shotSmall[p + 2] - bgSmall[p + 2]);
+          const lumaDiff = Math.abs(
+            (0.299 * shotSmall[p] + 0.587 * shotSmall[p + 1] + 0.114 * shotSmall[p + 2]) -
+            (0.299 * bgSmall[p] + 0.587 * bgSmall[p + 1] + 0.114 * bgSmall[p + 2])
+          );
+          const diff = Math.max(lumaDiff, (dr + dg + db) * 0.333);
+          if (diff <= lowT) rawMask[m] = 0;
+          else if (diff >= highT) rawMask[m] = 255;
+          else rawMask[m] = ((diff - lowT) * invSpan * 255) | 0;
+        }
+
+        const cleanMask = processMask(rawMask, sw, sh, dilate, feather);
+        const maskC = document.createElement('canvas');
+        maskC.width = sw;
+        maskC.height = sh;
+        const mskCtx = maskC.getContext('2d');
+        const imgData = mskCtx.createImageData(sw, sh);
+        for (let m = 0, p = 0; m < cleanMask.length; m++, p += 4) {
+          imgData.data[p] = 255;
+          imgData.data[p + 1] = 255;
+          imgData.data[p + 2] = 255;
+          imgData.data[p + 3] = cleanMask[m];
+        }
+        mskCtx.putImageData(imgData, 0, 0);
+
+        const cutC = document.createElement('canvas');
+        cutC.width = W;
+        cutC.height = H;
+        const cCtx = cutC.getContext('2d');
+        cCtx.drawImage(shotCanvas, 0, 0);
+        cCtx.globalCompositeOperation = 'destination-in';
+        cCtx.imageSmoothingEnabled = true;
+        cCtx.imageSmoothingQuality = 'high';
+        cCtx.drawImage(maskC, 0, 0, W, H);
+
+        compCtx.save();
+        compCtx.globalAlpha = opacity;
+        compCtx.drawImage(cutC, 0, 0);
+        compCtx.restore();
+      };
+
+      // =======================================================================
+      // 9. MediaRecorder Helper (Auto MP4/WebM MIME Fallback)
+      // =======================================================================
+      const createRecorder = (targetCanvas, resMode, fps, prefix) => {
+        const stream = targetCanvas.captureStream(fps);
+        const mimes = [
+          'video/mp4;codecs=avc1.42E01E',
+          'video/mp4;codecs=avc1',
+          'video/mp4',
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm'
+        ];
+        let selectedMime = '';
+        if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+          for (const m of mimes) {
+            if (MediaRecorder.isTypeSupported(m)) { selectedMime = m; break; }
+          }
+        }
+        const opts = { videoBitsPerSecond: getBitrate(resMode) };
+        if (selectedMime) opts.mimeType = selectedMime;
+
+        const chunks = [];
+        const recorder = new MediaRecorder(stream, opts);
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+
+        const donePromise = new Promise((resolve) => {
+          recorder.onstop = () => {
+            if (chunks.length > 0) {
+              const type = selectedMime || 'video/webm';
+              const ext = type.includes('mp4') ? 'mp4' : 'webm';
+              const blob = new Blob(chunks, { type });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = `${prefix}_${resMode}_${Date.now()}.${ext}`;
+              document.body.appendChild(a);
+              a.click();
+              setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+              }, 1500);
+              showToast(`Saved ${ext.toUpperCase()} (${resMode})`);
+            }
+            resolve();
+          };
+        });
+        return { recorder, donePromise };
+      };
+
+      // =======================================================================
+      // 10. LIVE CAMERA ENGINE
+      // =======================================================================
+      const stopLiveCamera = () => {
+        if (liveStream) {
+          liveStream.getTracks().forEach((t) => t.stop());
+          liveStream = null;
+        }
+      };
+
+      const updateLiveCanvasSize = () => {
+        if (workspace !== 'live') return;
+        const vw = liveVideo.videoWidth;
+        const vh = liveVideo.videoHeight;
+        const resMode = mode === 'echo' ? leOutRes.value : lzOutRes.value;
+        const { outW, outH, ceiling } = computeOutputSize(vw, vh, resMode, 'orig');
+        if (mainCanvas.width !== outW || mainCanvas.height !== outH) {
+          mainCanvas.width = outW;
+          mainCanvas.height = outH;
+          liveEchoBuf.width = outW;
+          liveEchoBuf.height = outH;
+          liveEchoInit = false;
+        }
+        liveLosslessCeiling = ceiling;
+        updateStatusBadge();
+        updateReticle();
+      };
+
+      const populateRearLenses = async (activeId) => {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
         try {
-          const shots = Math.round(parseNum(stShots, 5, 2, 12));
-          const gapMs = parseNum(stGap, 0.4, 0.15, 2.5) * 1000;
-          const sens = parseInt(stSensSlider.value, 10) || 30;
+          const devs = await navigator.mediaDevices.enumerateDevices();
+          const vids = devs.filter((d) => d.kind === 'videoinput');
+          const rears = vids.filter((d) => !/front|user|selfie/i.test(d.label));
+          const list = rears.length ? rears : vids;
+          lensSelect.innerHTML = '';
+          list.forEach((d, i) => {
+            const opt = document.createElement('option');
+            opt.value = d.deviceId;
+            opt.textContent = d.label ? d.label.slice(0, 14) : `Rear ${i + 1}`;
+            if (d.deviceId === activeId) opt.selected = true;
+            lensSelect.appendChild(opt);
+          });
+        } catch (_) {}
+      };
 
-          const compCanvas = document.createElement('canvas');
-          compCanvas.width = W;
-          compCanvas.height = H;
-          const compCtx = compCanvas.getContext('2d', { alpha: false });
+      const startLiveCamera = async (deviceId) => {
+        if (window.location.protocol === 'file:' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          liveBlockedBanner.style.display = 'flex';
+          return;
+        }
+        liveBlockedBanner.style.display = 'none';
+        try {
+          stopLiveCamera();
+          const constraints = {
+            width: { ideal: 3840 },
+            height: { ideal: 2160 },
+            frameRate: { ideal: 30, max: 60 }
+          };
+          if (deviceId) constraints.deviceId = { exact: deviceId };
+          else constraints.facingMode = { ideal: 'environment' };
 
-          stroboPreviewCanvas = document.createElement('canvas');
-          stroboPreviewCanvas.width = canvas.width;
-          stroboPreviewCanvas.height = canvas.height;
-          const prevCtx = stroboPreviewCanvas.getContext('2d', { alpha: false });
+          liveStream = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+          liveVideo.srcObject = liveStream;
+          await liveVideo.play();
 
-          if (stroboBgCanvas && stroboBgCanvas.width === W && stroboBgCanvas.height === H) {
-            compCtx.drawImage(stroboBgCanvas, 0, 0);
-            prevCtx.drawImage(stroboBgCanvas, 0, 0, stroboPreviewCanvas.width, stroboPreviewCanvas.height);
+          const track = liveStream.getVideoTracks()[0];
+          const settings = track.getSettings ? track.getSettings() : {};
+
+          // Lock hardware zoom ONCE on startup
+          if (track.getCapabilities && track.applyConstraints) {
+            try {
+              const caps = track.getCapabilities();
+              if (caps && caps.zoom && typeof caps.zoom.min === 'number') {
+                await track.applyConstraints({ advanced: [{ zoom: caps.zoom.min }] });
+              }
+            } catch (_) {}
           }
 
-          const shotCanvas = document.createElement('canvas');
-          shotCanvas.width = W;
-          shotCanvas.height = H;
-          const shotCtx = shotCanvas.getContext('2d', { alpha: false });
-
-          const smallCanvas = document.createElement('canvas');
-          smallCanvas.width = stroboSmallW || 320;
-          smallCanvas.height = stroboSmallH || Math.max(2, Math.round((320 * H) / W));
-          const smallCtx = smallCanvas.getContext('2d', { willReadFrequently: true });
-
-          const maskSmallCanvas = document.createElement('canvas');
-          maskSmallCanvas.width = smallCanvas.width;
-          maskSmallCanvas.height = smallCanvas.height;
-          const maskSmallCtx = maskSmallCanvas.getContext('2d');
-
-          const cutoutCanvas = document.createElement('canvas');
-          cutoutCanvas.width = W;
-          cutoutCanvas.height = H;
-          const cutoutCtx = cutoutCanvas.getContext('2d');
-
-          for (let i = 0; i < shots; i++) {
-            setProgress(((i + 1) / shots) * 95, `Shot ${i + 1}/${shots}`);
-            triggerFlashPulse();
-
-            shotCtx.drawImage(sourceVideo, 0, 0, W, H);
-
-            if (mode === 'smart') {
-              smallCtx.drawImage(shotCanvas, 0, 0, smallCanvas.width, smallCanvas.height);
-              const shotSmall = boxBlurRGBA(
-                smallCtx.getImageData(0, 0, smallCanvas.width, smallCanvas.height).data,
-                smallCanvas.width,
-                smallCanvas.height
-              );
-
-              const sw = smallCanvas.width;
-              const sh = smallCanvas.height;
-              const rawMask = new Uint8ClampedArray(sw * sh);
-              const lowThresh = sens;
-              const highThresh = sens + 22;
-              const invSpan = 1 / (highThresh - lowThresh);
-
-              for (let p = 0, m = 0; p < shotSmall.length; p += 4, m++) {
-                const dr = Math.abs(shotSmall[p] - stroboBgSmall[p]);
-                const dg = Math.abs(shotSmall[p + 1] - stroboBgSmall[p + 1]);
-                const db = Math.abs(shotSmall[p + 2] - stroboBgSmall[p + 2]);
-                const lumaDiff = Math.abs(
-                  (0.299 * shotSmall[p] + 0.587 * shotSmall[p + 1] + 0.114 * shotSmall[p + 2]) -
-                  (0.299 * stroboBgSmall[p] + 0.587 * stroboBgSmall[p + 1] + 0.114 * stroboBgSmall[p + 2])
-                );
-                const chromaDiff = (dr + dg + db) * 0.333;
-                const diff = Math.max(lumaDiff, chromaDiff);
-
-                if (diff <= lowThresh) rawMask[m] = 0;
-                else if (diff >= highThresh) rawMask[m] = 255;
-                else rawMask[m] = ((diff - lowThresh) * invSpan * 255) | 0;
-              }
-
-              const cleanMask = dilateAndBlurAlpha(rawMask, sw, sh);
-              const maskImg = maskSmallCtx.createImageData(sw, sh);
-              const mData = maskImg.data;
-              for (let m = 0, p = 0; m < cleanMask.length; m++, p += 4) {
-                mData[p] = 255;
-                mData[p + 1] = 255;
-                mData[p + 2] = 255;
-                mData[p + 3] = cleanMask[m];
-              }
-              maskSmallCtx.putImageData(maskImg, 0, 0);
-
-              cutoutCtx.globalCompositeOperation = 'source-over';
-              cutoutCtx.clearRect(0, 0, W, H);
-              cutoutCtx.drawImage(shotCanvas, 0, 0);
-
-              cutoutCtx.globalCompositeOperation = 'destination-in';
-              cutoutCtx.imageSmoothingEnabled = true;
-              cutoutCtx.imageSmoothingQuality = 'high';
-              cutoutCtx.drawImage(maskSmallCanvas, 0, 0, W, H);
-
-              compCtx.drawImage(cutoutCanvas, 0, 0);
-            } else {
-              if (i === 0 && (!stroboBgCanvas || stroboBgCanvas.width !== W)) {
-                compCtx.drawImage(shotCanvas, 0, 0);
-              } else {
-                compCtx.save();
-                compCtx.globalCompositeOperation = mode;
-                compCtx.drawImage(shotCanvas, 0, 0);
-                compCtx.restore();
-              }
-            }
-
-            prevCtx.drawImage(compCanvas, 0, 0, stroboPreviewCanvas.width, stroboPreviewCanvas.height);
-
-            if (i < shots - 1) {
-              await sleep(gapMs);
-            }
-          }
-
-          setProgress(100, 'Encoding PNG...');
-          await nextFrame();
-          openPhotoPreview(compCanvas, `Strobo (${shots} shots)`, 'strobo');
+          updateLiveCanvasSize();
+          await populateRearLenses(settings.deviceId);
         } catch (err) {
-          showDebugError(`Strobo error: ${err.message || err}`);
+          showDebugError(`Camera error: ${err.message || err}`);
+        }
+      };
+
+      liveVideo.addEventListener('loadedmetadata', updateLiveCanvasSize);
+      lensSelect.addEventListener('change', () => {
+        if (lensSelect.value && workspace === 'live') startLiveCamera(lensSelect.value);
+      });
+
+      // Live Recording
+      const syncLiveRecBtns = () => {
+        [lzRecBtn, leRecBtn].forEach((btn) => {
+          const lbl = btn.querySelector('.rec-lbl');
+          btn.classList.toggle('recording', isLiveRecording);
+          if (lbl) lbl.textContent = isLiveRecording ? 'Stop' : (btn === leRecBtn ? 'Rec Video' : 'Rec');
+        });
+      };
+
+      const startLiveRec = (isAuto) => {
+        if (isLiveRecording) return;
+        try {
+          const resMode = mode === 'echo' ? leOutRes.value : lzOutRes.value;
+          const { recorder } = createRecorder(mainCanvas, resMode, 30, `live_${mode}`);
+          liveRecorder = recorder;
+          liveRecorder.start(250);
+          isLiveRecording = true;
+          liveAutoRec = Boolean(isAuto);
+          syncLiveRecBtns();
+          showToast('Recording started');
+        } catch (err) {
+          showDebugError(`Rec error: ${err.message || err}`);
+        }
+      };
+
+      const stopLiveRec = () => {
+        if (!isLiveRecording || !liveRecorder) return;
+        try {
+          if (liveRecorder.state !== 'inactive') liveRecorder.stop();
+        } catch (_) {}
+        isLiveRecording = false;
+        liveAutoRec = false;
+        syncLiveRecBtns();
+      };
+
+      // Live Render Loop (60fps)
+      const liveRenderLoop = (now) => {
+        if (workspace === 'live') {
+          if (mode === 'zoom' && liveAnimActive) {
+            const p = clamp((now - liveAnimStart) / liveAnimDurMs, 0, 1);
+            liveZoom = evaluateCurve(liveAnimFrom, liveAnimTo, p, liveAnimCurve);
+            lzSlider.value = liveZoom.toFixed(2);
+            lzSliderVal.textContent = `${liveZoom.toFixed(1)}x`;
+            progressFill.style.width = `${(p * 100).toFixed(1)}%`;
+            updateStatusBadge();
+            if (p >= 1) {
+              liveAnimActive = false;
+              liveZoom = liveAnimTo;
+              if (liveAutoRec && isLiveRecording) stopLiveRec();
+            }
+          }
+
+          const vw = liveVideo.videoWidth;
+          const vh = liveVideo.videoHeight;
+          if (mode === 'spin' && liveSpinPreview) {
+            mCtx.drawImage(liveSpinPreview, 0, 0, mainCanvas.width, mainCanvas.height);
+          } else if (mode === 'strobo' && liveStroboPreview) {
+            mCtx.drawImage(liveStroboPreview, 0, 0, mainCanvas.width, mainCanvas.height);
+          } else if (vw > 0 && vh > 0 && liveVideo.readyState >= 2) {
+            mCtx.imageSmoothingEnabled = true;
+            mCtx.imageSmoothingQuality = 'high';
+            if (mode === 'zoom') {
+              const cw = vw / liveZoom;
+              const ch = vh / liveZoom;
+              mCtx.drawImage(liveVideo, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, mainCanvas.width, mainCanvas.height);
+            } else if (mode === 'echo') {
+              const trail = clamp(parseFloat(leTrail.value) || 0.82, 0.1, 0.98);
+              if (!liveEchoInit) {
+                liveEchoCtx.globalCompositeOperation = 'source-over';
+                liveEchoCtx.globalAlpha = 1.0;
+                liveEchoCtx.drawImage(liveVideo, 0, 0, liveEchoBuf.width, liveEchoBuf.height);
+                liveEchoInit = true;
+              } else {
+                liveEchoCtx.save();
+                liveEchoCtx.globalCompositeOperation = leBlend.value;
+                liveEchoCtx.globalAlpha = 1.0 - trail;
+                liveEchoCtx.drawImage(liveVideo, 0, 0, liveEchoBuf.width, liveEchoBuf.height);
+                liveEchoCtx.restore();
+              }
+              mCtx.drawImage(liveEchoBuf, 0, 0, mainCanvas.width, mainCanvas.height);
+            } else {
+              mCtx.drawImage(liveVideo, 0, 0, vw, vh, 0, 0, mainCanvas.width, mainCanvas.height);
+            }
+          }
+        }
+        requestAnimationFrame(liveRenderLoop);
+      };
+
+      // Live Zoom Controls
+      const triggerLiveZoom = (fromZ, toZ) => {
+        liveAnimFrom = clamp(fromZ, 1.0, 8.0);
+        liveAnimTo = clamp(toZ, 1.0, 8.0);
+        liveAnimDurMs = parseNum(lzSec, 4.0, 0.5, 60.0) * 1000;
+        liveAnimCurve = lzCurve.value;
+        liveAnimStart = performance.now();
+        liveZoom = liveAnimFrom;
+        liveAnimActive = true;
+        if (lzAutoRec.checked && !isLiveRecording) startLiveRec(true);
+      };
+
+      lzPlayInBtn.addEventListener('click', () => triggerLiveZoom(parseNum(lzStart, 1.0, 1.0, 8.0), parseNum(lzEnd, 3.0, 1.0, 8.0)));
+      lzRevBtn.addEventListener('click', () => {
+        const sZ = parseNum(lzStart, 1.0, 1.0, 8.0);
+        const eZ = parseNum(lzEnd, 3.0, 1.0, 8.0);
+        triggerLiveZoom(Math.abs(liveZoom - sZ) > 0.05 ? liveZoom : eZ, sZ);
+      });
+      lzStopBtn.addEventListener('click', () => {
+        liveAnimActive = false;
+        if (liveAutoRec && isLiveRecording) stopLiveRec();
+        liveZoom = parseNum(lzStart, 1.0, 1.0, 8.0);
+        lzSlider.value = liveZoom.toFixed(2);
+        lzSliderVal.textContent = `${liveZoom.toFixed(1)}x`;
+        progressFill.style.width = '0%';
+        updateStatusBadge();
+      });
+      lzSlider.addEventListener('input', () => {
+        liveAnimActive = false;
+        liveZoom = clamp(parseFloat(lzSlider.value) || 1.0, 1.0, 8.0);
+        lzSliderVal.textContent = `${liveZoom.toFixed(1)}x`;
+        updateStatusBadge();
+      });
+      lzRecBtn.addEventListener('click', () => isLiveRecording ? stopLiveRec() : startLiveRec(false));
+      lzOutRes.addEventListener('change', () => {
+        if (isLiveRecording) { showToast('Stop recording first'); return; }
+        leOutRes.value = lzOutRes.value;
+        updateLiveCanvasSize();
+      });
+
+      // Live Burst Controls
+      lbHold.addEventListener('input', () => { lbHoldVal.textContent = `${lbHold.value}%`; });
+      lbCenterBtn.addEventListener('click', () => { pt.burst.x = 0.5; pt.burst.y = 0.5; updateReticle(); });
+      lbDirBtns.forEach((b) => b.addEventListener('click', () => {
+        lbDirBtns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        lbDir = b.getAttribute('data-lbdir');
+      }));
+
+      lbShootBtn.addEventListener('click', async () => {
+        if (isBusy || liveVideo.readyState < 2) return;
+        const W = liveVideo.videoWidth, H = liveVideo.videoHeight;
+        if (!W || !H) return;
+        isBusy = true; lbShootBtn.disabled = true; updateReticle();
+        try {
+          const srcC = document.createElement('canvas');
+          srcC.width = W; srcC.height = H;
+          srcC.getContext('2d', { alpha: false }).drawImage(liveVideo, 0, 0, W, H);
+          const outC = await renderZoomBurst(srcC, {
+            factor: parseNum(lbFactor, 1.2, 1.05, 3.5),
+            steps: Math.round(parseNum(lbSteps, 12, 4, 128)),
+            holdPct: parseInt(lbHold.value, 10) || 20,
+            dir: lbDir,
+            glowPct: parseNum(lbGlow, 12, 0, 50),
+            fx: pt.burst.x, fy: pt.burst.y
+          });
+          openPhotoModal(srcC, outC, `Live Burst (${lbDir.toUpperCase()})`, 'live_burst');
+        } catch (err) {
+          showDebugError(`Live Burst error: ${err.message || err}`);
         } finally {
-          stroboPreviewCanvas = null;
-          isProcessing = false;
-          stSetBgBtn.disabled = false;
-          stShootBtn.disabled = false;
-          setProgress(0, null);
-          updateHUD();
+          isBusy = false; lbShootBtn.disabled = false; setProgress(0, null); updateReticle();
         }
       });
 
-      // =======================================================================
-      // 15. Mode 5: Echo (Video-Only Motion Trails)
-      // =======================================================================
-      eTrailSlider.addEventListener('input', () => {
-        eTrailVal.textContent = parseFloat(eTrailSlider.value).toFixed(2);
-        updateHUD();
+      // Live Spin Controls
+      lsHold.addEventListener('input', () => { lsHoldVal.textContent = `${lsHold.value}%`; });
+      lsCenterBtn.addEventListener('click', () => { pt.spin.x = 0.5; pt.spin.y = 0.5; updateReticle(); });
+      lsEngine.addEventListener('change', () => {
+        const isGpu = lsEngine.value === 'gpu';
+        lsSecField.classList.toggle('disabled', isGpu);
+        lsSec.disabled = isGpu;
       });
+      lsDirBtns.forEach((b) => b.addEventListener('click', () => {
+        lsDirBtns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        lsDir = b.getAttribute('data-lsdir');
+      }));
 
-      eRecBtn.addEventListener('click', () => {
-        if (isRecording) stopRecording();
-        else startRecording();
-      });
+      lsShootBtn.addEventListener('click', async () => {
+        if (isBusy || liveVideo.readyState < 2) return;
+        const W = liveVideo.videoWidth, H = liveVideo.videoHeight;
+        if (!W || !H) return;
+        isBusy = true; lsShootBtn.disabled = true; updateReticle();
+        try {
+          const eng = lsEngine.value;
+          const deg = parseNum(lsAngle, 10, 2, 180);
+          const frames = Math.round(parseNum(lsFrames, 24, 4, 120));
+          const durSec = parseNum(lsSec, 1.5, 0.2, 15);
+          const holdPct = parseInt(lsHold.value, 10) || 20;
+          const glowPct = parseNum(lsGlow, 10, 0, 50);
+          const maxRad = (deg * Math.PI) / 180;
+          const px = clamp(pt.spin.x, 0.15, 0.85);
+          const py = clamp(pt.spin.y, 0.15, 0.85);
+          const overscan = computeArbitraryPivotOverscan(W, H, px, py, maxRad, lsDir);
 
-      // =======================================================================
-      // 16. Mode Switching, Collapse Toggle & Lens Switcher
-      // =======================================================================
-      modeTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const nextMode = tab.getAttribute('data-mode');
-          if (nextMode === currentMode) {
-            if (modePanels.classList.contains('collapsed')) {
-              modePanels.classList.remove('collapsed');
-              collapseBtn.innerHTML = '&#9662;';
+          const streakC = document.createElement('canvas');
+          streakC.width = W; streakC.height = H;
+          const sCtx = streakC.getContext('2d', { alpha: false });
+
+          const anchorC = document.createElement('canvas');
+          anchorC.width = W; anchorC.height = H;
+          const aCtx = anchorC.getContext('2d', { alpha: false });
+
+          if (eng === 'gpu') {
+            const srcC = document.createElement('canvas');
+            srcC.width = W; srcC.height = H;
+            srcC.getContext('2d', { alpha: false }).drawImage(liveVideo, 0, 0, W, H);
+            drawRotatedAroundPivot(aCtx, srcC, W, H, px, py, 0, overscan, 1.0);
+            for (let i = 0; i < frames; i++) {
+              const frac = frames > 1 ? i / (frames - 1) : 0;
+              const ang = getSpinAngleForFrac(frac, maxRad, lsDir);
+              drawRotatedAroundPivot(sCtx, srcC, W, H, px, py, ang, overscan, 1 / (i + 1));
+              if (i % 6 === 0 || i === frames - 1) {
+                setProgress(((i + 1) / frames) * 90, `Spin ${i + 1}/${frames}`);
+                await nextFrame();
+              }
             }
-            return;
+          } else {
+            liveSpinPreview = document.createElement('canvas');
+            liveSpinPreview.width = mainCanvas.width;
+            liveSpinPreview.height = mainCanvas.height;
+            const prevCtx = liveSpinPreview.getContext('2d', { alpha: false });
+            const t0 = performance.now();
+            const totalMs = durSec * 1000;
+            for (let i = 0; i < frames; i++) {
+              const wait = (frames > 1 ? (i / (frames - 1)) * totalMs : 0) - (performance.now() - t0);
+              if (wait > 4) await sleep(wait); else await nextFrame();
+              if (i === 0) drawRotatedAroundPivot(aCtx, liveVideo, W, H, px, py, 0, overscan, 1.0);
+              const frac = frames > 1 ? i / (frames - 1) : 0;
+              const ang = getSpinAngleForFrac(frac, maxRad, lsDir);
+              drawRotatedAroundPivot(sCtx, liveVideo, W, H, px, py, ang, overscan, 1 / (i + 1));
+              prevCtx.drawImage(streakC, 0, 0, liveSpinPreview.width, liveSpinPreview.height);
+              setProgress(((i + 1) / frames) * 90, `Live Spin ${i + 1}/${frames}`);
+            }
           }
 
-          if (isRecording) {
-            showToast('Stop recording before switching modes');
-            return;
+          const outC = document.createElement('canvas');
+          outC.width = W; outC.height = H;
+          const oCtx = outC.getContext('2d', { alpha: false });
+          oCtx.drawImage(streakC, 0, 0);
+          if (holdPct > 0) {
+            oCtx.save(); oCtx.globalAlpha = holdPct / 100; oCtx.drawImage(anchorC, 0, 0); oCtx.restore();
+          }
+          if (glowPct > 0) {
+            oCtx.save(); oCtx.globalCompositeOperation = 'screen'; oCtx.globalAlpha = glowPct / 100; oCtx.drawImage(streakC, 0, 0); oCtx.restore();
+          }
+          openPhotoModal(anchorC, outC, `Live Spin (${deg}\u00B0, Hold ${holdPct}%)`, `live_spin_${eng}`);
+        } catch (err) {
+          showDebugError(`Live Spin error: ${err.message || err}`);
+        } finally {
+          liveSpinPreview = null; isBusy = false; lsShootBtn.disabled = false; setProgress(0, null); updateReticle();
+        }
+      });
+
+      // Live Strobo Controls
+      lstSetBgBtn.addEventListener('click', async () => {
+        if (isBusy || liveVideo.readyState < 2) return;
+        const W = liveVideo.videoWidth, H = liveVideo.videoHeight;
+        if (!W || !H) return;
+        isBusy = true; lstSetBgBtn.disabled = true; lstShootBtn.disabled = true;
+        try {
+          const bg = document.createElement('canvas');
+          bg.width = W; bg.height = H;
+          const bCtx = bg.getContext('2d', { alpha: false });
+          for (let i = 0; i < 4; i++) {
+            bCtx.globalAlpha = 1 / (i + 1);
+            bCtx.drawImage(liveVideo, 0, 0, W, H);
+            setProgress(((i + 1) / 4) * 100, `BG ${i + 1}/4`);
+            await sleep(45);
+          }
+          liveStroboSW = 320;
+          liveStroboSH = Math.max(2, Math.round((320 * H) / W));
+          const sc = document.createElement('canvas');
+          sc.width = liveStroboSW; sc.height = liveStroboSH;
+          const sCtx = sc.getContext('2d', { willReadFrequently: true });
+          sCtx.drawImage(bg, 0, 0, liveStroboSW, liveStroboSH);
+          liveStroboBg = bg;
+          liveStroboBgSmall = boxBlurRGBA(sCtx.getImageData(0, 0, liveStroboSW, liveStroboSH).data, liveStroboSW, liveStroboSH);
+          lstBgBadge.textContent = 'BG Ready';
+          lstBgBadge.classList.add('ready');
+          showToast('Clean BG ready');
+        } catch (err) {
+          showDebugError(`Live BG error: ${err.message || err}`);
+        } finally {
+          isBusy = false; lstSetBgBtn.disabled = false; lstShootBtn.disabled = false; setProgress(0, null);
+        }
+      });
+
+      lstShootBtn.addEventListener('click', async () => {
+        if (isBusy || liveVideo.readyState < 2) return;
+        const W = liveVideo.videoWidth, H = liveVideo.videoHeight;
+        if (!W || !H) return;
+        const blend = lstBlend.value;
+        if (blend === 'smart' && (!liveStroboBg || liveStroboBg.width !== W)) {
+          showToast('Tap "1. Set BG" first');
+          return;
+        }
+        isBusy = true; lstSetBgBtn.disabled = true; lstShootBtn.disabled = true;
+        try {
+          const shots = Math.round(parseNum(lstShots, 6, 2, 16));
+          const gapMs = parseNum(lstGap, 0.5, 0.15, 3.0) * 1000;
+          const thresh = parseNum(lstThresh, 28, 8, 80);
+          const dilate = Math.round(parseNum(lstDilate, 2, 0, 6));
+          const feather = Math.round(parseNum(lstFeather, 4, 0, 8));
+
+          const compC = document.createElement('canvas');
+          compC.width = W; compC.height = H;
+          const compCtx = compC.getContext('2d', { alpha: false });
+          const firstShotC = document.createElement('canvas');
+          firstShotC.width = W; firstShotC.height = H;
+
+          liveStroboPreview = document.createElement('canvas');
+          liveStroboPreview.width = mainCanvas.width; liveStroboPreview.height = mainCanvas.height;
+          const prevCtx = liveStroboPreview.getContext('2d', { alpha: false });
+
+          if (liveStroboBg && liveStroboBg.width === W) {
+            compCtx.drawImage(liveStroboBg, 0, 0);
+            prevCtx.drawImage(liveStroboBg, 0, 0, liveStroboPreview.width, liveStroboPreview.height);
           }
 
-          if (currentMode === 'zoom' && isAnimatingZoom) {
-            isAnimatingZoom = false;
-            progressFill.style.width = '0%';
+          const shotC = document.createElement('canvas');
+          shotC.width = W; shotC.height = H;
+          const shotCtx = shotC.getContext('2d', { alpha: false });
+
+          for (let i = 0; i < shots; i++) {
+            setProgress(((i + 1) / shots) * 95, `Shot ${i + 1}/${shots}`);
+            triggerFlash();
+            shotCtx.drawImage(liveVideo, 0, 0, W, H);
+            if (i === 0) firstShotC.getContext('2d', { alpha: false }).drawImage(shotC, 0, 0);
+
+            if (i === 0 && blend !== 'smart' && (!liveStroboBg || liveStroboBg.width !== W)) {
+              compCtx.drawImage(shotC, 0, 0);
+            } else {
+              compositeStroboShot(compCtx, shotC, liveStroboBgSmall, liveStroboSW, liveStroboSH, {
+                blend, thresh, dilate, feather, opacity: 1.0
+              });
+            }
+            prevCtx.drawImage(compC, 0, 0, liveStroboPreview.width, liveStroboPreview.height);
+            if (i < shots - 1) await sleep(gapMs);
           }
 
-          currentMode = nextMode;
-          modeTabs.forEach((t) => t.classList.remove('active'));
-          tab.classList.add('active');
+          openPhotoModal(liveStroboBg || firstShotC, compC, `Live Strobo (${shots} shots)`, 'live_strobo');
+        } catch (err) {
+          showDebugError(`Live Strobo error: ${err.message || err}`);
+        } finally {
+          liveStroboPreview = null; isBusy = false; lstSetBgBtn.disabled = false; lstShootBtn.disabled = false; setProgress(0, null);
+        }
+      });
 
-          document.querySelectorAll('.mode-pane').forEach((p) => p.classList.remove('active'));
-          const pane = document.getElementById(`pane-${currentMode}`);
-          if (pane) pane.classList.add('active');
+      // Live Echo Controls
+      leTrail.addEventListener('input', () => { leTrailVal.textContent = parseFloat(leTrail.value).toFixed(2); updateStatusBadge(); });
+      leOutRes.addEventListener('change', () => {
+        if (isLiveRecording) { showToast('Stop recording first'); return; }
+        lzOutRes.value = leOutRes.value;
+        updateLiveCanvasSize();
+      });
+      leRecBtn.addEventListener('click', () => isLiveRecording ? stopLiveRec() : startLiveRec(false));
 
-          if (currentMode === 'echo') echoInitialized = false;
+      // =======================================================================
+      // 11. POST-PROCESSING STUDIO ENGINE
+      // =======================================================================
+      const stopPostPreview = () => {
+        postCancelToken++;
+        postPreviewActive = false;
+        if (!postVideo.paused) postVideo.pause();
+        scrubPlayBtn.innerHTML = '&#9654;';
+        pzPreviewBtn.innerHTML = '&#9654; Preview';
+        pePreviewBtn.innerHTML = '&#9654; Preview';
+      };
 
-          updateHUD();
-          updateReticlePosition();
+      const drawPostCanvas = () => {
+        if (workspace !== 'post') return;
+        if (mode === 'zoom' && pzMode === 'stitch') {
+          drawStitchAlignmentPreview();
+          return;
+        }
+        if (postMediaType === 'none' || !postSrcW || !postSrcH) {
+          emptyPrompt.style.display = 'flex';
+          mCtx.fillStyle = '#000';
+          mCtx.fillRect(0, 0, mainCanvas.width, mainCanvas.height);
+          updateReticle();
+          return;
+        }
+        emptyPrompt.style.display = 'none';
+        const scale = Math.min(1, 1280 / Math.max(postSrcW, postSrcH));
+        const pw = Math.max(2, Math.round(postSrcW * scale));
+        const ph = Math.max(2, Math.round(postSrcH * scale));
+        if (mainCanvas.width !== pw || mainCanvas.height !== ph) {
+          mainCanvas.width = pw;
+          mainCanvas.height = ph;
+        }
+        mCtx.imageSmoothingEnabled = true;
+        mCtx.imageSmoothingQuality = 'high';
+        if (postMediaType === 'photo' && postPhoto) {
+          mCtx.drawImage(postPhoto, 0, 0, pw, ph);
+        } else if (postMediaType === 'video' && postVideo.readyState >= 2) {
+          mCtx.drawImage(postVideo, 0, 0, pw, ph);
+        }
+        updateReticle();
+      };
+
+      loadPhotoBtn.addEventListener('click', () => postPhotoInput.click());
+      loadVideoBtn.addEventListener('click', () => postVideoInput.click());
+
+      postPhotoInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        stopPostPreview();
+        if (postObjUrl) URL.revokeObjectURL(postObjUrl);
+        postObjUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          postPhoto = img;
+          postMediaType = 'photo';
+          postSrcW = img.naturalWidth;
+          postSrcH = img.naturalHeight;
+          scrubberBar.classList.remove('visible');
+          psEngine.value = 'gpu';
+          drawPostCanvas();
+          updateStatusBadge();
+          showToast(`Photo loaded (${postSrcW}\u00D7${postSrcH})`);
+        };
+        img.onerror = () => showDebugError('Failed to decode photo.');
+        img.src = postObjUrl;
+        postPhotoInput.value = '';
+      });
+
+      postVideoInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        stopPostPreview();
+        if (postObjUrl) URL.revokeObjectURL(postObjUrl);
+        postObjUrl = URL.createObjectURL(file);
+        postPhoto = null;
+        postVideo.src = postObjUrl;
+        postVideo.load();
+        postVideoInput.value = '';
+      });
+
+      postVideo.addEventListener('loadedmetadata', async () => {
+        postMediaType = 'video';
+        postSrcW = postVideo.videoWidth;
+        postSrcH = postVideo.videoHeight;
+        postVideoDur = postVideo.duration || 0;
+        scrubberBar.classList.add('visible');
+        timelineSlider.max = postVideoDur.toFixed(2);
+        timelineSlider.value = '0';
+        scrubCurTime.textContent = '0.0s';
+        scrubDurTime.textContent = `${postVideoDur.toFixed(1)}s`;
+        pzIn.value = '0.0';
+        pzOut.value = postVideoDur.toFixed(1);
+        pzSec.value = postVideoDur.toFixed(1);
+
+        postStroboBg = null; postStroboBgSmall = null; postStroboPins = [];
+        pstBgBadge.textContent = 'No BG'; pstBgBadge.classList.remove('ready');
+        updatePostPinBadge();
+
+        await seekVideo(postVideo, 0);
+        drawPostCanvas();
+        updateStatusBadge();
+        showToast(`Video loaded (${postSrcW}\u00D7${postSrcH}, ${postVideoDur.toFixed(1)}s)`);
+      });
+
+      timelineSlider.addEventListener('input', async () => {
+        if (postMediaType !== 'video' || isBusy) return;
+        stopPostPreview();
+        const t = parseFloat(timelineSlider.value) || 0;
+        scrubCurTime.textContent = `${t.toFixed(1)}s`;
+        await seekVideo(postVideo, t);
+        drawPostCanvas();
+      });
+
+      scrubPlayBtn.addEventListener('click', () => {
+        if (postMediaType !== 'video' || isBusy) return;
+        if (!postVideo.paused) { stopPostPreview(); return; }
+        postVideo.play().then(() => {
+          scrubPlayBtn.innerHTML = '&#10074;&#10074;';
+          const tick = () => {
+            if (postVideo.paused || postVideo.ended || isBusy) {
+              scrubPlayBtn.innerHTML = '&#9654;';
+              return;
+            }
+            timelineSlider.value = postVideo.currentTime.toFixed(2);
+            scrubCurTime.textContent = `${postVideo.currentTime.toFixed(1)}s`;
+            drawPostCanvas();
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }).catch((err) => showDebugError(err.message || err));
+      });
+
+      // =======================================================================
+      // 12. POST ZOOM: Single Clip & 3-Lens Optical Stitch (0.5x / 1x / 3x)
+      // =======================================================================
+      pzModeBtns.forEach((b) => b.addEventListener('click', () => {
+        pzModeBtns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        pzMode = b.getAttribute('data-pzmode');
+        stitchBox.classList.toggle('visible', pzMode === 'stitch');
+        if (pzMode === 'stitch') {
+          pzStart.value = '0.5';
+          pzEnd.value = '3.0';
+        } else {
+          pzStart.value = '1.0';
+          pzEnd.value = '3.0';
+        }
+        updateStatusBadge();
+        drawPostCanvas();
+      }));
+
+      const syncAlignInputs = () => {
+        const s = stitchSlots[alignTarget.value];
+        alignX.value = String(s.ox);
+        alignY.value = String(s.oy);
+        alignScale.value = s.scale.toFixed(2);
+      };
+
+      alignTarget.addEventListener('change', () => {
+        syncAlignInputs();
+        drawPostCanvas();
+      });
+
+      [alignX, alignY, alignScale].forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const s = stitchSlots[alignTarget.value];
+          s.ox = parseNum(alignX, 0, -300, 300);
+          s.oy = parseNum(alignY, 0, -300, 300);
+          s.scale = parseNum(alignScale, 1.0, 0.7, 1.4);
+          drawPostCanvas();
         });
       });
 
+      onionSkin.addEventListener('change', drawPostCanvas);
+
+      [slot05Btn, slot1Btn, slot3Btn].forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pendingStitchSlot = btn.getAttribute('data-slot');
+          stitchFileInput.click();
+        });
+      });
+
+      stitchFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !pendingStitchSlot) return;
+        const key = pendingStitchSlot;
+        const slot = stitchSlots[key];
+        if (slot.url) URL.revokeObjectURL(slot.url);
+        slot.url = URL.createObjectURL(file);
+
+        const isVid = file.type.startsWith('video/');
+        const btn = key === '0.5' ? slot05Btn : (key === '1' ? slot1Btn : slot3Btn);
+
+        if (isVid) {
+          const v = document.createElement('video');
+          v.playsInline = true; v.muted = true; v.preload = 'auto';
+          v.onloadedmetadata = async () => {
+            slot.type = 'video'; slot.el = v; slot.w = v.videoWidth; slot.h = v.videoHeight;
+            await seekVideo(v, 0);
+            btn.classList.add('loaded');
+            btn.textContent = `${key}x \u2713`;
+            updateStatusBadge();
+            drawPostCanvas();
+            showToast(`Loaded ${key}x video`);
+          };
+          v.src = slot.url;
+          v.load();
+        } else {
+          const img = new Image();
+          img.onload = () => {
+            slot.type = 'photo'; slot.el = img; slot.w = img.naturalWidth; slot.h = img.naturalHeight;
+            btn.classList.add('loaded');
+            btn.textContent = `${key}x \u2713`;
+            updateStatusBadge();
+            drawPostCanvas();
+            showToast(`Loaded ${key}x photo`);
+          };
+          img.src = slot.url;
+        }
+        stitchFileInput.value = '';
+      });
+
+      const drawLensLayer = (ctx, slot, outW, outH, relScale, alpha) => {
+        if (!slot || slot.type === 'none' || !slot.el) return;
+        const s = Math.max(0.25, relScale * (slot.scale || 1.0));
+        const W = slot.w, H = slot.h;
+        const sw = W / s;
+        const sh = H / s;
+        const ox = slot.ox || 0;
+        const oy = slot.oy || 0;
+        const sx = clamp((W - sw) / 2 - ox, 0, Math.max(0, W - sw));
+        const sy = clamp((H - sh) / 2 - oy, 0, Math.max(0, H - sh));
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(slot.el, sx, sy, sw, sh, 0, 0, outW, outH);
+        ctx.restore();
+      };
+
+      const renderStitchedFrame = (ctx, outW, outH, z, fadePct) => {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, outW, outH);
+        const s05 = stitchSlots['0.5'];
+        const s1 = stitchSlots['1'];
+        const s3 = stitchSlots['3'];
+        const f = clamp(fadePct, 2, 40) / 100;
+
+        // Determine active lenses & seamless crossfade weights
+        const has05 = s05.type !== 'none';
+        const has1 = s1.type !== 'none';
+        const has3 = s3.type !== 'none';
+
+        if (has05 && has1 && z < 1.0 + f) {
+          const w1 = clamp((z - (1.0 - f)) / (2 * f), 0, 1);
+          drawLensLayer(ctx, s05, outW, outH, z / 0.5, 1.0);
+          if (w1 > 0) drawLensLayer(ctx, s1, outW, outH, z / 1.0, w1);
+          return;
+        }
+        if (has1 && has3 && z >= 3.0 - 3 * f) {
+          const w3 = clamp((z - (3.0 - 3 * f)) / (6 * f), 0, 1);
+          drawLensLayer(ctx, s1, outW, outH, z / 1.0, 1.0);
+          if (w3 > 0) drawLensLayer(ctx, s3, outW, outH, z / 3.0, w3);
+          return;
+        }
+        if (has05 && !has1 && has3) {
+          const w3 = clamp((z - (3.0 - 3 * f)) / (6 * f), 0, 1);
+          drawLensLayer(ctx, s05, outW, outH, z / 0.5, 1.0);
+          if (w3 > 0) drawLensLayer(ctx, s3, outW, outH, z / 3.0, w3);
+          return;
+        }
+        if (has3 && z >= 3.0) {
+          drawLensLayer(ctx, s3, outW, outH, z / 3.0, 1.0);
+        } else if (has1 && z >= 1.0) {
+          drawLensLayer(ctx, s1, outW, outH, z / 1.0, 1.0);
+        } else if (has05) {
+          drawLensLayer(ctx, s05, outW, outH, z / 0.5, 1.0);
+        } else if (has1) {
+          drawLensLayer(ctx, s1, outW, outH, z / 1.0, 1.0);
+        } else if (has3) {
+          drawLensLayer(ctx, s3, outW, outH, z / 3.0, 1.0);
+        }
+      };
+
+      const drawStitchAlignmentPreview = () => {
+        const ref = stitchSlots['1'].type !== 'none' ? stitchSlots['1'] : (stitchSlots['0.5'].type !== 'none' ? stitchSlots['0.5'] : stitchSlots['3']);
+        if (ref.type === 'none') {
+          emptyPrompt.style.display = 'flex';
+          return;
+        }
+        emptyPrompt.style.display = 'none';
+        const { outW, outH } = computeOutputSize(ref.w, ref.h, pzOutRes.value, pzAspect.value);
+        if (mainCanvas.width !== outW || mainCanvas.height !== outH) {
+          mainCanvas.width = outW; mainCanvas.height = outH;
+        }
+        if (onionSkin.checked) {
+          mCtx.fillStyle = '#000';
+          mCtx.fillRect(0, 0, outW, outH);
+          const tgt = alignTarget.value;
+          if (tgt === '1') {
+            drawLensLayer(mCtx, stitchSlots['0.5'], outW, outH, 2.0, 1.0);
+            drawLensLayer(mCtx, stitchSlots['1'], outW, outH, 1.0, 0.5);
+          } else {
+            drawLensLayer(mCtx, stitchSlots['1'], outW, outH, 3.0, 1.0);
+            drawLensLayer(mCtx, stitchSlots['3'], outW, outH, 1.0, 0.5);
+          }
+        } else {
+          const z = parseNum(pzStart, 0.5, 0.5, 8.0);
+          renderStitchedFrame(mCtx, outW, outH, z, parseNum(stitchFade, 15, 2, 40));
+        }
+      };
+
+      pzSetInBtn.addEventListener('click', () => {
+        if (postMediaType !== 'video') return;
+        pzIn.value = postVideo.currentTime.toFixed(1);
+        showToast(`In: ${pzIn.value}s`);
+      });
+      pzSetOutBtn.addEventListener('click', () => {
+        if (postMediaType !== 'video') return;
+        pzOut.value = postVideo.currentTime.toFixed(1);
+        showToast(`Out: ${pzOut.value}s`);
+      });
+      pzCenterBtn.addEventListener('click', () => { pt.zoom.x = 0.5; pt.zoom.y = 0.5; updateReticle(); });
+
+      const runPostZoom = async (isExport) => {
+        if (postPreviewActive && !isExport) { stopPostPreview(); return; }
+        if (isBusy) return;
+
+        if (pzMode === 'single' && postMediaType === 'none') {
+          showToast('Load a photo or video first');
+          return;
+        }
+        if (pzMode === 'stitch') {
+          const count = ['0.5', '1', '3'].filter((k) => stitchSlots[k].type !== 'none').length;
+          if (count === 0) { showToast('Load at least 1 lens slot'); return; }
+        }
+
+        stopPostPreview();
+        const token = ++postCancelToken;
+        const sZ = parseNum(pzStart, pzMode === 'stitch' ? 0.5 : 1.0, 0.5, 8.0);
+        const eZ = parseNum(pzEnd, 3.0, 0.5, 8.0);
+        const fromZ = pzReverse.checked ? eZ : sZ;
+        const toZ = pzReverse.checked ? sZ : eZ;
+        const durSec = parseNum(pzSec, 4.0, 0.5, 60.0);
+        const curve = pzCurve.value;
+        const resMode = pzOutRes.value;
+        const fps = parseInt(pzFps.value, 10) || 30;
+        const aspect = pzAspect.value;
+        const fadePct = parseNum(stitchFade, 15, 2, 40);
+
+        const refW = pzMode === 'stitch'
+          ? (stitchSlots['1'].w || stitchSlots['0.5'].w || stitchSlots['3'].w)
+          : postSrcW;
+        const refH = pzMode === 'stitch'
+          ? (stitchSlots['1'].h || stitchSlots['0.5'].h || stitchSlots['3'].h)
+          : postSrcH;
+        const { outW, outH } = computeOutputSize(refW, refH, resMode, aspect);
+        mainCanvas.width = outW;
+        mainCanvas.height = outH;
+
+        let recObj = null;
+        if (isExport) {
+          isBusy = true; pzExportBtn.disabled = true; pzPreviewBtn.disabled = true; updateReticle();
+          setProgress(1, 'Preparing export...');
+        } else {
+          postPreviewActive = true; pzPreviewBtn.textContent = 'Stop';
+        }
+
+        try {
+          if (isExport) {
+            recObj = createRecorder(mainCanvas, resMode, fps, pzMode === 'stitch' ? 'stitch_zoom' : 'post_zoom');
+            recObj.recorder.start(250);
+          }
+
+          if (pzMode === 'single' && postMediaType === 'video') {
+            const inS = parseNum(pzIn, 0, 0, Math.max(0, postVideoDur - 0.1));
+            const outS = parseNum(pzOut, postVideoDur, inS + 0.1, postVideoDur);
+            const span = Math.max(0.1, outS - inS);
+            await seekVideo(postVideo, inS);
+            if (token !== postCancelToken) return;
+            await postVideo.play();
+            await new Promise((resolve) => {
+              const step = () => {
+                if (token !== postCancelToken || postVideo.paused || postVideo.ended || postVideo.currentTime >= outS) {
+                  postVideo.pause(); resolve(); return;
+                }
+                const t = clamp((postVideo.currentTime - inS) / span, 0, 1);
+                const z = evaluateCurve(fromZ, toZ, t, curve);
+                const sw = postSrcW / z, sh = postSrcH / z;
+                const sx = clamp(pt.zoom.x * postSrcW - sw / 2, 0, postSrcW - sw);
+                const sy = clamp(pt.zoom.y * postSrcH - sh / 2, 0, postSrcH - sh);
+                mCtx.drawImage(postVideo, sx, sy, sw, sh, 0, 0, outW, outH);
+                updateStatusBadge(z);
+                if (isExport) setProgress(t * 100, `Export ${(t * 100).toFixed(0)}%`);
+                else progressFill.style.width = `${(t * 100).toFixed(1)}%`;
+                requestAnimationFrame(step);
+              };
+              requestAnimationFrame(step);
+            });
+          } else {
+            // Photo Single or 3-Lens Stitch (Photo/Video)
+            if (pzMode === 'stitch') {
+              ['0.5', '1', '3'].forEach((k) => {
+                if (stitchSlots[k].type === 'video' && stitchSlots[k].el) {
+                  stitchSlots[k].el.currentTime = 0;
+                  stitchSlots[k].el.play().catch(() => {});
+                }
+              });
+            }
+            const t0 = performance.now();
+            const durMs = durSec * 1000;
+            await new Promise((resolve) => {
+              const step = (now) => {
+                if (token !== postCancelToken) { resolve(); return; }
+                const t = clamp((now - t0) / durMs, 0, 1);
+                const z = evaluateCurve(fromZ, toZ, t, curve);
+                if (pzMode === 'stitch') {
+                  renderStitchedFrame(mCtx, outW, outH, z, fadePct);
+                } else {
+                  const sw = postSrcW / z, sh = postSrcH / z;
+                  const sx = clamp(pt.zoom.x * postSrcW - sw / 2, 0, postSrcW - sw);
+                  const sy = clamp(pt.zoom.y * postSrcH - sh / 2, 0, postSrcH - sh);
+                  mCtx.drawImage(postPhoto, sx, sy, sw, sh, 0, 0, outW, outH);
+                }
+                updateStatusBadge(z);
+                if (isExport) setProgress(t * 100, `Export ${(t * 100).toFixed(0)}%`);
+                else progressFill.style.width = `${(t * 100).toFixed(1)}%`;
+                if (t >= 1) resolve();
+                else requestAnimationFrame(step);
+              };
+              requestAnimationFrame(step);
+            });
+            if (pzMode === 'stitch') {
+              ['0.5', '1', '3'].forEach((k) => {
+                if (stitchSlots[k].type === 'video' && stitchSlots[k].el) stitchSlots[k].el.pause();
+              });
+            }
+          }
+
+          if (isExport && recObj) {
+            setProgress(100, 'Saving video...');
+            recObj.recorder.stop();
+            await recObj.donePromise;
+          }
+        } catch (err) {
+          showDebugError(`Post Zoom error: ${err.message || err}`);
+        } finally {
+          isBusy = false; postPreviewActive = false;
+          pzExportBtn.disabled = false; pzPreviewBtn.disabled = false;
+          pzPreviewBtn.innerHTML = '&#9654; Preview';
+          setProgress(0, null); updateStatusBadge(); updateReticle();
+        }
+      };
+
+      pzPreviewBtn.addEventListener('click', () => runPostZoom(false));
+      pzExportBtn.addEventListener('click', () => runPostZoom(true));
+
+      // =======================================================================
+      // 13. POST BURST, SPIN, STROBO, ECHO
+      // =======================================================================
+      // Post Burst
+      pbHold.addEventListener('input', () => { pbHoldVal.textContent = `${pbHold.value}%`; });
+      pbCenterBtn.addEventListener('click', () => { pt.burst.x = 0.5; pt.burst.y = 0.5; updateReticle(); });
+      pbDirBtns.forEach((b) => b.addEventListener('click', () => {
+        pbDirBtns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        pbDir = b.getAttribute('data-pbdir');
+      }));
+
+      pbRenderBtn.addEventListener('click', async () => {
+        if (postMediaType === 'none' || isBusy) { if (postMediaType === 'none') showToast('Load media first'); return; }
+        stopPostPreview(); isBusy = true; pbRenderBtn.disabled = true; updateReticle();
+        try {
+          const srcC = document.createElement('canvas');
+          srcC.width = postSrcW; srcC.height = postSrcH;
+          srcC.getContext('2d', { alpha: false }).drawImage(postMediaType === 'photo' ? postPhoto : postVideo, 0, 0, postSrcW, postSrcH);
+          const outC = await renderZoomBurst(srcC, {
+            factor: parseNum(pbFactor, 1.2, 1.05, 3.5),
+            steps: Math.round(parseNum(pbSteps, 12, 4, 128)),
+            holdPct: parseInt(pbHold.value, 10) || 20,
+            dir: pbDir,
+            glowPct: parseNum(pbGlow, 12, 0, 50),
+            contrast: parseNum(pbContrast, 0, -40, 60),
+            vignette: parseNum(pbVignette, 0, 0, 80),
+            fx: pt.burst.x, fy: pt.burst.y
+          });
+          openPhotoModal(srcC, outC, `Post Burst (${pbDir.toUpperCase()})`, 'post_burst');
+        } catch (err) {
+          showDebugError(`Post Burst error: ${err.message || err}`);
+        } finally {
+          isBusy = false; pbRenderBtn.disabled = false; setProgress(0, null); updateReticle();
+        }
+      });
+
+      // Post Spin
+      psHold.addEventListener('input', () => { psHoldVal.textContent = `${psHold.value}%`; });
+      psCenterBtn.addEventListener('click', () => { pt.spin.x = 0.5; pt.spin.y = 0.5; updateReticle(); });
+      psDirBtns.forEach((b) => b.addEventListener('click', () => {
+        psDirBtns.forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        psDir = b.getAttribute('data-psdir');
+      }));
+
+      psRenderBtn.addEventListener('click', async () => {
+        if (postMediaType === 'none' || isBusy) { if (postMediaType === 'none') showToast('Load media first'); return; }
+        let eng = psEngine.value;
+        if (eng === 'video' && postMediaType !== 'video') { eng = 'gpu'; psEngine.value = 'gpu'; }
+        stopPostPreview(); isBusy = true; psRenderBtn.disabled = true; updateReticle();
+        try {
+          const deg = parseNum(psAngle, 10, 2, 180);
+          const frames = Math.round(parseNum(psFrames, 24, 4, 120));
+          const holdPct = parseInt(psHold.value, 10) || 20;
+          const glowPct = parseNum(psGlow, 10, 0, 50);
+          const maxRad = (deg * Math.PI) / 180;
+          const px = clamp(pt.spin.x, 0.15, 0.85);
+          const py = clamp(pt.spin.y, 0.15, 0.85);
+          const overscan = computeArbitraryPivotOverscan(postSrcW, postSrcH, px, py, maxRad, psDir);
+
+          const streakC = document.createElement('canvas');
+          streakC.width = postSrcW; streakC.height = postSrcH;
+          const sCtx = streakC.getContext('2d', { alpha: false });
+          const anchorC = document.createElement('canvas');
+          anchorC.width = postSrcW; anchorC.height = postSrcH;
+          const aCtx = anchorC.getContext('2d', { alpha: false });
+
+          if (eng === 'gpu') {
+            const srcC = document.createElement('canvas');
+            srcC.width = postSrcW; srcC.height = postSrcH;
+            srcC.getContext('2d', { alpha: false }).drawImage(postMediaType === 'photo' ? postPhoto : postVideo, 0, 0, postSrcW, postSrcH);
+            drawRotatedAroundPivot(aCtx, srcC, postSrcW, postSrcH, px, py, 0, overscan, 1.0);
+            for (let i = 0; i < frames; i++) {
+              const frac = frames > 1 ? i / (frames - 1) : 0;
+              drawRotatedAroundPivot(sCtx, srcC, postSrcW, postSrcH, px, py, getSpinAngleForFrac(frac, maxRad, psDir), overscan, 1 / (i + 1));
+              if (i % 6 === 0 || i === frames - 1) {
+                setProgress(((i + 1) / frames) * 90, `Spin ${i + 1}/${frames}`);
+                await nextFrame();
+              }
+            }
+          } else {
+            const inS = parseNum(pzIn, 0, 0, Math.max(0, postVideoDur - 0.1));
+            const outS = parseNum(pzOut, postVideoDur, inS + 0.1, postVideoDur);
+            for (let i = 0; i < frames; i++) {
+              const frac = frames > 1 ? i / (frames - 1) : 0;
+              await seekVideo(postVideo, inS + frac * (outS - inS));
+              if (i === 0) drawRotatedAroundPivot(aCtx, postVideo, postSrcW, postSrcH, px, py, 0, overscan, 1.0);
+              drawRotatedAroundPivot(sCtx, postVideo, postSrcW, postSrcH, px, py, getSpinAngleForFrac(frac, maxRad, psDir), overscan, 1 / (i + 1));
+              mCtx.drawImage(streakC, 0, 0, mainCanvas.width, mainCanvas.height);
+              setProgress(((i + 1) / frames) * 90, `Video Spin ${i + 1}/${frames}`);
+              await nextFrame();
+            }
+          }
+
+          const outC = document.createElement('canvas');
+          outC.width = postSrcW; outC.height = postSrcH;
+          const oCtx = outC.getContext('2d', { alpha: false });
+          oCtx.drawImage(streakC, 0, 0);
+          if (holdPct > 0) {
+            oCtx.save(); oCtx.globalAlpha = holdPct / 100; oCtx.drawImage(anchorC, 0, 0); oCtx.restore();
+          }
+          if (glowPct > 0) {
+            oCtx.save(); oCtx.globalCompositeOperation = 'screen'; oCtx.globalAlpha = glowPct / 100; oCtx.drawImage(streakC, 0, 0); oCtx.restore();
+          }
+          openPhotoModal(anchorC, outC, `Post Spin (${deg}\u00B0, Hold ${holdPct}%)`, `post_spin_${eng}`);
+        } catch (err) {
+          showDebugError(`Post Spin error: ${err.message || err}`);
+        } finally {
+          isBusy = false; psRenderBtn.disabled = false; setProgress(0, null); updateReticle();
+        }
+      });
+
+      // Post Strobo
+      pstRamp.addEventListener('input', () => { pstRampVal.textContent = `${pstRamp.value}%`; });
+      const updatePostPinBadge = () => {
+        if (postStroboPins.length === 0) {
+          pstPinBadge.textContent = 'Auto'; pstPinBadge.classList.remove('ready');
+        } else {
+          pstPinBadge.textContent = `${postStroboPins.length}P`; pstPinBadge.classList.add('ready');
+        }
+      };
+
+      const buildPostStroboBgSmall = (bgCanvas) => {
+        postStroboSW = 320;
+        postStroboSH = Math.max(2, Math.round((320 * bgCanvas.height) / bgCanvas.width));
+        const sc = document.createElement('canvas');
+        sc.width = postStroboSW; sc.height = postStroboSH;
+        const sCtx = sc.getContext('2d', { willReadFrequently: true });
+        sCtx.drawImage(bgCanvas, 0, 0, postStroboSW, postStroboSH);
+        postStroboBg = bgCanvas;
+        postStroboBgSmall = boxBlurRGBA(sCtx.getImageData(0, 0, postStroboSW, postStroboSH).data, postStroboSW, postStroboSH);
+        pstBgBadge.textContent = 'BG Ready';
+        pstBgBadge.classList.add('ready');
+      };
+
+      pstSetBgBtn.addEventListener('click', () => {
+        if (postMediaType !== 'video' || isBusy) { showToast('Load a video first'); return; }
+        const bg = document.createElement('canvas');
+        bg.width = postSrcW; bg.height = postSrcH;
+        bg.getContext('2d', { alpha: false }).drawImage(postVideo, 0, 0, postSrcW, postSrcH);
+        buildPostStroboBgSmall(bg);
+        showToast(`BG set at ${postVideo.currentTime.toFixed(1)}s`);
+      });
+
+      pstAutoBgBtn.addEventListener('click', async () => {
+        if (postMediaType !== 'video' || isBusy) { showToast('Load a video first'); return; }
+        stopPostPreview(); isBusy = true; pstAutoBgBtn.disabled = true;
+        try {
+          const inS = parseNum(pzIn, 0, 0, Math.max(0, postVideoDur - 0.1));
+          const outS = parseNum(pzOut, postVideoDur, inS + 0.1, postVideoDur);
+          const bg = document.createElement('canvas');
+          bg.width = postSrcW; bg.height = postSrcH;
+          const bCtx = bg.getContext('2d', { alpha: false });
+          for (let i = 0; i < 5; i++) {
+            await seekVideo(postVideo, inS + (i / 4) * (outS - inS));
+            bCtx.globalAlpha = 1 / (i + 1);
+            bCtx.drawImage(postVideo, 0, 0, postSrcW, postSrcH);
+            setProgress(((i + 1) / 5) * 100, `Auto BG ${i + 1}/5`);
+            await nextFrame();
+          }
+          buildPostStroboBgSmall(bg);
+          showToast('Auto-Median BG ready');
+        } catch (err) {
+          showDebugError(`Auto BG error: ${err.message || err}`);
+        } finally {
+          isBusy = false; pstAutoBgBtn.disabled = false; setProgress(0, null);
+        }
+      });
+
+      pstPinBtn.addEventListener('click', () => {
+        if (postMediaType !== 'video' || isBusy) { showToast('Load a video first'); return; }
+        postStroboPins.push(postVideo.currentTime);
+        postStroboPins.sort((a, b) => a - b);
+        updatePostPinBadge();
+        showToast(`Pinned ${postVideo.currentTime.toFixed(2)}s`);
+      });
+
+      pstClearPinsBtn.addEventListener('click', () => { postStroboPins = []; updatePostPinBadge(); });
+
+      pstRenderBtn.addEventListener('click', async () => {
+        if (postMediaType !== 'video' || isBusy) { showToast('Load a video first'); return; }
+        const blend = pstBlend.value;
+        if (blend === 'smart' && (!postStroboBg || postStroboBg.width !== postSrcW)) {
+          showToast('Tap "Set BG" or "Auto-Median" first');
+          return;
+        }
+        stopPostPreview(); isBusy = true; pstRenderBtn.disabled = true;
+        try {
+          const thresh = parseNum(pstThresh, 28, 8, 80);
+          const dilate = Math.round(parseNum(pstDilate, 2, 0, 6));
+          const feather = Math.round(parseNum(pstFeather, 4, 0, 8));
+          const ramp = (parseInt(pstRamp.value, 10) || 0) / 100;
+
+          let times = [];
+          if (postStroboPins.length > 0) {
+            times = postStroboPins.slice();
+          } else {
+            const shots = Math.round(parseNum(pstShots, 6, 2, 20));
+            const inS = parseNum(pzIn, 0, 0, Math.max(0, postVideoDur - 0.1));
+            const outS = parseNum(pzOut, postVideoDur, inS + 0.1, postVideoDur);
+            for (let i = 0; i < shots; i++) times.push(inS + (shots > 1 ? i / (shots - 1) : 0) * (outS - inS));
+          }
+
+          const compC = document.createElement('canvas');
+          compC.width = postSrcW; compC.height = postSrcH;
+          const compCtx = compC.getContext('2d', { alpha: false });
+          const firstC = document.createElement('canvas');
+          firstC.width = postSrcW; firstC.height = postSrcH;
+          if (postStroboBg && postStroboBg.width === postSrcW) compCtx.drawImage(postStroboBg, 0, 0);
+
+          const shotC = document.createElement('canvas');
+          shotC.width = postSrcW; shotC.height = postSrcH;
+          const shotCtx = shotC.getContext('2d', { alpha: false });
+
+          for (let i = 0; i < times.length; i++) {
+            setProgress(((i + 1) / times.length) * 95, `Strobo ${i + 1}/${times.length}`);
+            await seekVideo(postVideo, times[i]);
+            shotCtx.drawImage(postVideo, 0, 0, postSrcW, postSrcH);
+            if (i === 0) firstC.getContext('2d', { alpha: false }).drawImage(shotC, 0, 0);
+
+            const frac = times.length > 1 ? i / (times.length - 1) : 1;
+            const opacity = (1 - ramp) + ramp * frac;
+
+            if (i === 0 && blend !== 'smart' && (!postStroboBg || postStroboBg.width !== postSrcW)) {
+              compCtx.drawImage(shotC, 0, 0);
+            } else {
+              compositeStroboShot(compCtx, shotC, postStroboBgSmall, postStroboSW, postStroboSH, {
+                blend, thresh, dilate, feather, opacity
+              });
+            }
+            mCtx.drawImage(compC, 0, 0, mainCanvas.width, mainCanvas.height);
+            await nextFrame();
+          }
+
+          openPhotoModal(postStroboBg || firstC, compC, `Post Strobo (${times.length}f)`, 'post_strobo');
+        } catch (err) {
+          showDebugError(`Post Strobo error: ${err.message || err}`);
+        } finally {
+          isBusy = false; pstRenderBtn.disabled = false; setProgress(0, null);
+        }
+      });
+
+      // Post Echo
+      peTrail.addEventListener('input', () => { peTrailVal.textContent = parseFloat(peTrail.value).toFixed(2); });
+
+      const runPostEcho = async (isExport) => {
+        if (postMediaType !== 'video') { showToast('Load a video first'); return; }
+        if (postPreviewActive && !isExport) { stopPostPreview(); return; }
+        if (isBusy) return;
+
+        stopPostPreview();
+        const token = ++postCancelToken;
+        const inS = parseNum(pzIn, 0, 0, Math.max(0, postVideoDur - 0.1));
+        const outS = parseNum(pzOut, postVideoDur, inS + 0.1, postVideoDur);
+        const span = Math.max(0.1, outS - inS);
+        const resMode = peOutRes.value;
+        const skip = Math.round(parseNum(peSkip, 1, 1, 4));
+        const { outW, outH } = computeOutputSize(postSrcW, postSrcH, resMode, 'orig');
+
+        mainCanvas.width = outW; mainCanvas.height = outH;
+        postEchoBuf.width = outW; postEchoBuf.height = outH;
+        postEchoInit = false;
+
+        let recObj = null;
+        if (isExport) {
+          isBusy = true; peExportBtn.disabled = true; pePreviewBtn.disabled = true;
+          setProgress(1, 'Preparing export...');
+        } else {
+          postPreviewActive = true; pePreviewBtn.textContent = 'Stop';
+        }
+
+        try {
+          await seekVideo(postVideo, inS);
+          if (token !== postCancelToken) return;
+          if (isExport) {
+            recObj = createRecorder(mainCanvas, resMode, 30, 'post_echo');
+            recObj.recorder.start(250);
+          }
+          await postVideo.play();
+          let frameCount = 0;
+
+          await new Promise((resolve) => {
+            const step = () => {
+              if (token !== postCancelToken || postVideo.paused || postVideo.ended || postVideo.currentTime >= outS) {
+                postVideo.pause(); resolve(); return;
+              }
+              if (frameCount % skip === 0) {
+                const trail = clamp(parseFloat(peTrail.value) || 0.82, 0.1, 0.98);
+                if (!postEchoInit) {
+                  postEchoCtx.globalCompositeOperation = 'source-over';
+                  postEchoCtx.globalAlpha = 1.0;
+                  postEchoCtx.drawImage(postVideo, 0, 0, outW, outH);
+                  postEchoInit = true;
+                } else {
+                  postEchoCtx.save();
+                  postEchoCtx.globalCompositeOperation = peBlend.value;
+                  postEchoCtx.globalAlpha = 1.0 - trail;
+                  postEchoCtx.drawImage(postVideo, 0, 0, outW, outH);
+                  postEchoCtx.restore();
+                }
+                mCtx.drawImage(postEchoBuf, 0, 0, outW, outH);
+              }
+              frameCount++;
+              const t = clamp((postVideo.currentTime - inS) / span, 0, 1);
+              if (isExport) setProgress(t * 100, `Export ${(t * 100).toFixed(0)}%`);
+              else progressFill.style.width = `${(t * 100).toFixed(1)}%`;
+              requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
+
+          if (isExport && recObj) {
+            setProgress(100, 'Saving video...');
+            recObj.recorder.stop();
+            await recObj.donePromise;
+          }
+        } catch (err) {
+          showDebugError(`Post Echo error: ${err.message || err}`);
+        } finally {
+          isBusy = false; postPreviewActive = false;
+          peExportBtn.disabled = false; pePreviewBtn.disabled = false;
+          pePreviewBtn.innerHTML = '&#9654; Preview';
+          setProgress(0, null);
+        }
+      };
+
+      pePreviewBtn.addEventListener('click', () => runPostEcho(false));
+      peExportBtn.addEventListener('click', () => runPostEcho(true));
+
+      // =======================================================================
+      // 14. Workspace & Mode Switching + Collapse Toggle
+      // =======================================================================
+      const syncActiveUI = () => {
+        wsTabs.forEach((t) => t.classList.toggle('active', t.getAttribute('data-ws') === workspace));
+        modeTabs.forEach((t) => t.classList.toggle('active', t.getAttribute('data-mode') === mode));
+
+        document.querySelectorAll('.pane').forEach((p) => p.classList.remove('active'));
+        const activePane = document.getElementById(`pane-${workspace}-${mode}`);
+        if (activePane) activePane.classList.add('active');
+
+        document.querySelectorAll('.action-group').forEach((a) => a.classList.remove('active'));
+        const activeAct = document.getElementById(`act-${workspace}-${mode}`);
+        if (activeAct) activeAct.classList.add('active');
+
+        lensSelect.style.display = workspace === 'live' ? 'block' : 'none';
+        postMediaBar.classList.toggle('visible', workspace === 'post');
+
+        if (workspace === 'live') {
+          emptyPrompt.style.display = 'none';
+          if (mode === 'echo') liveEchoInit = false;
+          updateLiveCanvasSize();
+        } else {
+          liveBlockedBanner.style.display = 'none';
+          drawPostCanvas();
+        }
+        updateStatusBadge();
+        updateReticle();
+      };
+
+      const switchWorkspace = (nextWs) => {
+        if (nextWs === workspace || isBusy || isLiveRecording) {
+          if (isBusy || isLiveRecording) showToast('Stop active task first');
+          return;
+        }
+        stopPostPreview();
+        liveAnimActive = false;
+        workspace = nextWs;
+
+        if (workspace === 'live') {
+          startLiveCamera(lensSelect.value || undefined);
+        } else {
+          stopLiveCamera();
+        }
+        syncActiveUI();
+      };
+
+      const switchMode = (nextMode) => {
+        if (nextMode === mode) {
+          if (dockBody.classList.contains('collapsed')) {
+            dockBody.classList.remove('collapsed');
+            collapseBtn.innerHTML = '&#9662;';
+          }
+          return;
+        }
+        if (isBusy || isLiveRecording) {
+          showToast('Stop active task first');
+          return;
+        }
+        stopPostPreview();
+        liveAnimActive = false;
+        mode = nextMode;
+        syncActiveUI();
+      };
+
+      wsTabs.forEach((t) => t.addEventListener('click', () => switchWorkspace(t.getAttribute('data-ws'))));
+      modeTabs.forEach((t) => t.addEventListener('click', () => switchMode(t.getAttribute('data-mode'))));
+      switchToPostBtn.addEventListener('click', () => switchWorkspace('post'));
+
       collapseBtn.addEventListener('click', () => {
-        const collapsed = modePanels.classList.toggle('collapsed');
+        const collapsed = dockBody.classList.toggle('collapsed');
         collapseBtn.innerHTML = collapsed ? '&#9652;' : '&#9662;';
       });
 
-      lensSelect.addEventListener('change', () => {
-        if (lensSelect.value) startCamera(lensSelect.value);
-      });
-
-      window.addEventListener('resize', updateCanvasResolution);
-      sourceVideo.addEventListener('loadedmetadata', updateCanvasResolution);
-
       // =======================================================================
-      // 17. Boot Sequence
+      // 15. Boot Sequence
       // =======================================================================
       window.addEventListener('load', () => {
         setupAutoSelectInputs();
-        startCamera();
-        requestAnimationFrame(renderLoop);
+        if (window.location.protocol === 'file:') {
+          // Default to Post workspace automatically when opened offline via file://
+          workspace = 'post';
+          syncActiveUI();
+        } else {
+          syncActiveUI();
+          startLiveCamera();
+        }
+        requestAnimationFrame(liveRenderLoop);
       });
     })();
   </script>
