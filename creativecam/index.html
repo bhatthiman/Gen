@@ -3,14 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Creative Camera</title>
+  <title>Creative Studio Pro</title>
   <style>
     /* =========================================================================
-       Ultra-Compact Dark Mobile HUD Design Tokens (>85% Viewfinder)
+       Ultra-Compact Dark him Mobile UI (>80% Clear Canvas)
        ========================================================================= */
     :root {
-      --bg: #070709;
-      --hud: rgba(12, 12, 16, 0.72);
+      --bg: #060608;
+      --hud: rgba(12, 12, 16, 0.78);
+      --hud-solid: #121218;
       --border: rgba(255, 255, 255, 0.14);
       --text: #f4f4f5;
       --muted: #a1a1aa;
@@ -45,8 +46,8 @@
       touch-action: manipulation;
     }
 
-    /* Hidden 4K Sensor Video Feed */
-    #sourceVideo {
+    /* Hidden Source Media & File Inputs */
+    .hidden-media {
       position: fixed;
       width: 1px;
       height: 1px;
@@ -55,8 +56,10 @@
       z-index: -1;
     }
 
-    /* Fullscreen Live Viewfinder */
-    #viewfinderWrap {
+    /* =========================================================================
+       Fullscreen Live Viewfinder / Post Preview Stage
+       ========================================================================= */
+    #stageWrap {
       position: fixed;
       inset: 0;
       display: flex;
@@ -67,14 +70,64 @@
       overflow: hidden;
     }
 
-    #viewfinderCanvas {
+    #mainCanvas {
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: block;
     }
 
-    /* Subtle Flash Pulse Overlay for Strobo Shots */
+    #emptyPrompt {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      text-align: center;
+      color: var(--muted);
+      pointer-events: none;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 260px;
+    }
+
+    #emptyPrompt strong {
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    /* Inline Live Camera Blocked Banner (file://) */
+    #liveBlockedBanner {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 18;
+      width: min(88vw, 320px);
+      background: rgba(18, 18, 24, 0.94);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-radius: var(--r-md);
+      padding: 12px;
+      text-align: center;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+    }
+
+    #liveBlockedBanner h3 {
+      font-size: 12px;
+      color: var(--amber);
+    }
+
+    #liveBlockedBanner p {
+      font-size: 11px;
+      color: #d4d4d8;
+      line-height: 1.4;
+    }
+
+    /* Flash Overlay for Live Strobo */
     #flashOverlay {
       position: fixed;
       inset: 0;
@@ -82,62 +135,67 @@
       opacity: 0;
       pointer-events: none;
       z-index: 15;
-      transition: opacity 90ms ease-out;
+      transition: opacity 80ms ease-out;
     }
 
-    /* Tap-to-Focus / Tap-to-Pivot Crosshair Ring (Burst & Spin Modes) */
-    #focusReticle {
+    /* Tap-to-Set Focal / Pivot / Zoom Target Reticle */
+    #reticle {
       position: fixed;
-      width: 44px;
-      height: 44px;
-      margin-left: -22px;
-      margin-top: -22px;
-      border: 1.5px solid rgba(52, 211, 153, 0.9);
-      color: rgba(52, 211, 153, 0.9);
+      width: 42px;
+      height: 42px;
+      margin-left: -21px;
+      margin-top: -21px;
+      border: 1.5px solid rgba(52, 211, 153, 0.92);
+      color: rgba(52, 211, 153, 0.92);
       border-radius: 50%;
       pointer-events: none;
       z-index: 12;
       display: none;
-      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.45);
     }
 
-    #focusReticle.spin-pivot {
+    #reticle.spin {
       border-color: rgba(167, 139, 250, 0.95);
       color: rgba(167, 139, 250, 0.95);
     }
 
-    #focusReticle::before,
-    #focusReticle::after {
+    #reticle.zoom {
+      border-color: rgba(96, 165, 250, 0.95);
+      color: rgba(96, 165, 250, 0.95);
+    }
+
+    #reticle::before,
+    #reticle::after {
       content: "";
       position: absolute;
       background: currentColor;
     }
 
-    #focusReticle::before {
+    #reticle::before {
       left: 50%;
-      top: 13px;
-      bottom: 13px;
+      top: 12px;
+      bottom: 12px;
       width: 1.5px;
       transform: translateX(-50%);
     }
 
-    #focusReticle::after {
+    #reticle::after {
       top: 50%;
-      left: 13px;
-      right: 13px;
+      left: 12px;
+      right: 12px;
       height: 1.5px;
       transform: translateY(-50%);
     }
 
     /* =========================================================================
-       Slim Top HUD Bar (30px)
+       Top Bar (32px) + Sub-Tab Bar (28px)
        ========================================================================= */
-    .top-hud {
+    .top-stack {
       position: fixed;
       top: env(safe-area-inset-top, 0px);
       left: 0;
       right: 0;
-      z-index: 25;
+      z-index: 30;
       padding: 4px 6px 0;
       display: flex;
       flex-direction: column;
@@ -145,14 +203,14 @@
       pointer-events: none;
     }
 
-    .hud-bar {
+    .top-bar {
       pointer-events: auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      height: 30px;
-      padding: 0 8px;
+      gap: 5px;
+      height: 32px;
+      padding: 0 6px;
       background: var(--hud);
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
@@ -160,50 +218,125 @@
       border-radius: var(--r-full);
     }
 
-    .status-readout {
-      font-size: 11px;
+    .ws-tabs {
+      display: flex;
+      background: rgba(0, 0, 0, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: var(--r-full);
+      padding: 2px;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+
+    .ws-tab {
+      height: 22px;
+      padding: 0 10px;
+      border: none;
+      border-radius: var(--r-full);
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .ws-tab.active {
+      background: rgba(52, 211, 153, 0.24);
+      color: var(--green);
+    }
+
+    .ws-tab.active[data-ws="post"] {
+      background: rgba(59, 130, 246, 0.28);
+      color: #93c5fd;
+    }
+
+    .status-badge {
+      flex: 1;
+      min-width: 0;
+      text-align: center;
+      font-size: 10px;
       font-weight: 700;
       font-variant-numeric: tabular-nums;
       color: var(--green);
       white-space: nowrap;
-      flex-shrink: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
-    .status-readout.digital {
+    .status-badge.digital {
       color: var(--amber);
     }
 
-    .res-badge {
-      font-size: 10px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
-      color: #e4e4e7;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      text-align: center;
-      flex: 1;
-      min-width: 0;
+    .status-badge.muted {
+      color: var(--muted);
     }
 
     .lens-select {
-      max-width: 100px;
+      max-width: 82px;
       height: 22px;
       background: rgba(0, 0, 0, 0.5);
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: var(--r-full);
-      padding: 0 6px;
+      padding: 0 5px;
       font-size: 10px;
       font-weight: 600;
       outline: none;
       flex-shrink: 0;
     }
 
+    .collapse-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: var(--r-full);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-size: 11px;
+      cursor: pointer;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Sub-Tab Bar (28px) */
+    .sub-tabs {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 28px;
+      padding: 2px 4px;
+      background: var(--hud);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--r-full);
+    }
+
+    .mode-tab {
+      flex: 1;
+      height: 22px;
+      border: 1px solid transparent;
+      border-radius: var(--r-full);
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .mode-tab.active {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+
     .progress-track {
       width: 100%;
       height: 2px;
-      background: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.12);
       border-radius: var(--r-full);
       overflow: hidden;
     }
@@ -215,14 +348,14 @@
       transition: width 35ms linear;
     }
 
-    /* Non-Blocking Progress Pill & Toast */
+    /* Progress Pill, Toast & On-Screen Mobile Error Bar */
     #progressPill {
       position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      top: calc(env(safe-area-inset-top, 0px) + 70px);
       left: 50%;
       transform: translateX(-50%);
       z-index: 45;
-      background: rgba(12, 12, 18, 0.88);
+      background: rgba(12, 12, 18, 0.92);
       border: 1px solid rgba(52, 211, 153, 0.45);
       color: var(--green);
       padding: 4px 12px;
@@ -232,16 +365,16 @@
       font-variant-numeric: tabular-nums;
       display: none;
       white-space: nowrap;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
     }
 
     #toast {
       position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      top: calc(env(safe-area-inset-top, 0px) + 70px);
       left: 50%;
       transform: translateX(-50%) translateY(-6px);
       z-index: 44;
-      background: rgba(16, 16, 22, 0.9);
+      background: rgba(16, 16, 22, 0.92);
       border: 1px solid rgba(255, 255, 255, 0.18);
       color: #fff;
       padding: 4px 10px;
@@ -260,11 +393,10 @@
       transform: translateX(-50%) translateY(0);
     }
 
-    /* On-Screen Mobile Debug Error Banner */
     #errorBox {
       display: none;
       position: fixed;
-      top: calc(env(safe-area-inset-top, 0px) + 40px);
+      top: calc(env(safe-area-inset-top, 0px) + 70px);
       left: 8px;
       right: 8px;
       z-index: 95;
@@ -297,7 +429,7 @@
     }
 
     /* =========================================================================
-       Bottom Dock (Ultra-Compact Translucent Panel + 30px Mode Strip)
+       Collapsible Bottom Dock (Compact Parameter Rows + 30px Action Bar)
        ========================================================================= */
     .dock-wrap {
       position: fixed;
@@ -314,36 +446,84 @@
     .dock-panel {
       pointer-events: auto;
       width: 100%;
-      max-width: 480px;
+      max-width: 500px;
       background: var(--hud);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       border-radius: var(--r-md);
       padding: 5px 6px;
       display: flex;
       flex-direction: column;
       gap: 4px;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
     }
 
-    .mode-panels {
+    .dock-body {
       display: flex;
       flex-direction: column;
       gap: 4px;
+      max-height: 44vh;
+      overflow-y: auto;
     }
 
-    .mode-panels.collapsed {
+    .dock-body.collapsed {
       display: none;
     }
 
-    .mode-pane {
+    /* Post Media Loader & Slim Video Scrubber */
+    .post-media-bar {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding-bottom: 3px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .post-media-bar.visible {
+      display: flex;
+    }
+
+    .scrubber-bar {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      height: 22px;
+    }
+
+    .scrubber-bar.visible {
+      display: flex;
+    }
+
+    .scrub-play-btn {
+      width: 24px;
+      height: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: var(--r-sm);
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+      font-size: 10px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .scrub-time {
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Mode Parameter Panes */
+    .pane {
       display: none;
       flex-direction: column;
       gap: 4px;
     }
 
-    .mode-pane.active {
+    .pane.active {
       display: flex;
     }
 
@@ -359,15 +539,21 @@
       gap: 4px;
     }
 
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
+    }
+
     .field {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
       min-width: 0;
     }
 
     .field.disabled {
-      opacity: 0.42;
+      opacity: 0.4;
       pointer-events: none;
     }
 
@@ -375,21 +561,24 @@
       font-size: 9px;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.02em;
       color: var(--muted);
-      line-height: 1;
+      line-height: 1.1;
       padding-left: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .f-input, .f-select {
       width: 100%;
       height: 26px;
-      background: rgba(0, 0, 0, 0.52);
+      background: rgba(0, 0, 0, 0.55);
       color: var(--text);
       border: 1px solid rgba(255, 255, 255, 0.15);
       border-radius: var(--r-sm);
-      padding: 2px 5px;
-      font-size: 11px;
+      padding: 2px 4px;
+      font-size: 10.5px;
       font-weight: 600;
       outline: none;
       user-select: text;
@@ -411,10 +600,10 @@
       min-width: 0;
     }
 
-    /* Segmented Toggle Pills */
+    /* Segmented Toggles */
     .seg-toggle {
       display: flex;
-      background: rgba(0, 0, 0, 0.48);
+      background: rgba(0, 0, 0, 0.5);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: var(--r-sm);
       overflow: hidden;
@@ -430,7 +619,8 @@
       font-size: 10px;
       font-weight: 700;
       cursor: pointer;
-      padding: 0 5px;
+      padding: 0 4px;
+      white-space: nowrap;
     }
 
     .seg-btn.active {
@@ -438,14 +628,13 @@
       color: var(--green);
     }
 
-    /* Checkbox Pill & BG Status Badge */
     .pill-check {
       display: inline-flex;
       align-items: center;
       gap: 4px;
       height: 26px;
-      padding: 0 7px;
-      background: rgba(0, 0, 0, 0.48);
+      padding: 0 6px;
+      background: rgba(0, 0, 0, 0.5);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: var(--r-sm);
       font-size: 10px;
@@ -458,15 +647,15 @@
     .pill-check input {
       width: 12px;
       height: 12px;
-      accent-color: var(--red);
+      accent-color: var(--green);
     }
 
-    .bg-badge {
+    .mini-badge {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       height: 26px;
-      padding: 0 7px;
+      padding: 0 6px;
       border-radius: var(--r-sm);
       font-size: 10px;
       font-weight: 700;
@@ -476,18 +665,17 @@
       border: 1px solid rgba(255, 255, 255, 0.12);
     }
 
-    .bg-badge.ready {
+    .mini-badge.ready {
       background: rgba(52, 211, 153, 0.2);
       color: var(--green);
       border-color: rgba(52, 211, 153, 0.5);
     }
 
-    /* Slim Sliders */
     .slider-row {
       display: flex;
       align-items: center;
-      gap: 6px;
-      height: 20px;
+      gap: 5px;
+      height: 19px;
       padding: 0 2px;
     }
 
@@ -514,13 +702,64 @@
       cursor: pointer;
     }
 
-    /* Action Buttons (30px) */
+    /* 3-Lens Stitch Sub-Box */
+    .stitch-box {
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: var(--r-sm);
+    }
+
+    .stitch-box.visible {
+      display: flex;
+    }
+
+    .lens-slot-btn {
+      flex: 1;
+      height: 24px;
+      border-radius: var(--r-sm);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .lens-slot-btn.loaded {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(52, 211, 153, 0.18);
+      color: var(--green);
+    }
+
+    /* Always-Visible 30px Action Bar */
+    .action-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 30px;
+    }
+
+    .action-group {
+      display: none;
+      width: 100%;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .action-group.active {
+      display: flex;
+    }
+
     .btn {
-      height: 30px;
+      height: 28px;
       border: none;
       border-radius: var(--r-sm);
       padding: 0 8px;
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 700;
       color: #fff;
       cursor: pointer;
@@ -537,7 +776,7 @@
     }
 
     .btn:disabled {
-      opacity: 0.45;
+      opacity: 0.42;
       pointer-events: none;
     }
 
@@ -557,13 +796,19 @@
     }
 
     .btn-ghost {
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.11);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: var(--text);
     }
 
+    .btn-xs {
+      height: 24px;
+      padding: 0 6px;
+      font-size: 10px;
+    }
+
     .btn-sq {
-      width: 32px;
+      width: 30px;
       flex-shrink: 0;
       padding: 0;
     }
@@ -596,48 +841,8 @@
       50% { opacity: 0.25; }
     }
 
-    /* Mode Strip (30px) */
-    .tab-bar {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      height: 30px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      padding-top: 3px;
-    }
-
-    .mode-tab {
-      flex: 1;
-      height: 25px;
-      border: 1px solid transparent;
-      border-radius: var(--r-full);
-      background: transparent;
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-
-    .mode-tab.active {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: rgba(255, 255, 255, 0.22);
-      color: #fff;
-    }
-
-    .btn-collapse {
-      width: 28px;
-      height: 25px;
-      flex-shrink: 0;
-      border-radius: var(--r-full);
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      color: var(--text);
-      font-size: 11px;
-      cursor: pointer;
-    }
-
     /* =========================================================================
-       Fullscreen Full-Resolution Photo Preview Modal
+       Fullscreen Photo Preview Modal with Interactive Before/After Split
        ========================================================================= */
     #previewModal {
       display: none;
@@ -648,7 +853,8 @@
       backdrop-filter: blur(10px);
       -webkit-backdrop-filter: blur(10px);
       flex-direction: column;
-      padding: calc(env(safe-area-inset-top, 0px) + 10px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+      padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px calc(env(safe-area-inset-bottom, 0px) + 10px);
+      gap: 6px;
     }
 
     #previewModal.open {
@@ -659,7 +865,6 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 4px 2px 6px;
       font-size: 12px;
       font-weight: 700;
     }
@@ -675,603 +880,8 @@
       font-variant-numeric: tabular-nums;
     }
 
-    .preview-img-wrap {
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #previewImg {
-      max-width: 100%;
-      max-height: 100%;
-      object-fit: contain;
-      border-radius: var(--r-md);
-      border: 1px solid var(--border);
-      background: #000;
-    }
-
-    .preview-actions {
-      display: flex;
-      gap: 8px;
-      padding-top: 8px;
-    }
-
-    .preview-actions .btn {
-      flex: 1;
-      height: 36px;
-      font-size: 12px;
-    }
-  </style>
-</head>
-<body>
-
-  <!-- Hidden 4K Sensor Video Feed -->
-  <video id="sourceVideo" playsinline autoplay muted></video>
-
-  <!-- Fullscreen Live Viewfinder Canvas -->
-  <div id="viewfinderWrap">
-    <canvas id="viewfinderCanvas"></canvas>
-    <div id="focusReticle"></div>
-  </div>
-
-  <!-- Strobo Shot Flash Pulse -->
-  <div id="flashOverlay"></div>
-
-  <!-- Slim Top HUD Bar (30px) -->
-  <header class="top-hud">
-    <div class="hud-bar">
-      <span id="statusReadout" class="status-readout">1.00x</span>
-      <div id="resBadge" class="res-badge">--&rarr;720p &le;1.0x</div>
-      <select id="lensSelect" class="lens-select" aria-label="Rear Camera Lens">
-        <option value="">Rear</option>
-      </select>
-    </div>
-    <div class="progress-track">
-      <div id="progressFill" class="progress-fill"></div>
-    </div>
-  </header>
-
-  <!-- Non-Blocking Progress Pill & Toast -->
-  <div id="progressPill">Processing...</div>
-  <div id="toast" role="status" aria-live="polite"></div>
-
-  <!-- On-Screen Mobile Debug Banner -->
-  <div id="errorBox" role="alert">
-    <div id="errorBoxHeader">
-      <span>Debug Error</span>
-      <button id="errorCloseBtn" type="button">Dismiss</button>
-    </div>
-    <div id="errorMessage"></div>
-  </div>
-
-  <!-- Collapsible Bottom Creative Dock -->
-  <div class="dock-wrap">
-    <section class="dock-panel">
-      <div id="modePanels" class="mode-panels">
-
-        <!-- MODE 1: ZOOM (Video, 720p default) -->
-        <div id="pane-zoom" class="mode-pane active">
-          <div class="grid-4">
-            <div class="field">
-              <label for="zStart" class="field-label">Start</label>
-              <input id="zStart" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.0" />
-            </div>
-            <div class="field">
-              <label for="zEnd" class="field-label">End</label>
-              <input id="zEnd" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="3.0" />
-            </div>
-            <div class="field">
-              <label for="zSec" class="field-label">Sec</label>
-              <input id="zSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="4.0" />
-            </div>
-            <div class="field">
-              <label for="zOutRes" class="field-label">Out Res</label>
-              <select id="zOutRes" class="f-select">
-                <option value="720p" selected>720p</option>
-                <option value="1080p">1080p</option>
-                <option value="max">Max</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="row">
-            <select id="zCurve" class="f-select" aria-label="Zoom Curve">
-              <option value="linear" selected>Linear</option>
-              <option value="optical">Optical / Log</option>
-              <option value="easeInOut">Ease In-Out</option>
-              <option value="fastStart">Fast Start &rarr; Settle</option>
-            </select>
-            <label for="zAutoRec" class="pill-check">
-              <input id="zAutoRec" type="checkbox" />
-              <span>Auto-Rec</span>
-            </label>
-          </div>
-
-          <div class="slider-row">
-            <input id="zSlider" type="range" min="1.0" max="8.0" step="0.05" value="1.0" aria-label="Manual Zoom" />
-          </div>
-
-          <div class="row">
-            <button id="zPlayInBtn" type="button" class="btn btn-primary">&#9654; In</button>
-            <button id="zRevBtn" type="button" class="btn btn-blue">&#9664; Rev</button>
-            <button id="zStopBtn" type="button" class="btn btn-ghost btn-sq" aria-label="Stop and Reset">&#9632;</button>
-            <button id="zRecBtn" type="button" class="btn btn-rec">
-              <span class="dot">&#9679;</span><span class="rec-lbl">Rec</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- MODE 2: BURST (Natural Optical Zoom Burst Photo, full native res) -->
-        <div id="pane-burst" class="mode-pane">
-          <div class="grid-3">
-            <div class="field">
-              <label for="bStrength" class="field-label">Strength</label>
-              <input id="bStrength" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.6" />
-            </div>
-            <div class="field">
-              <label for="bSteps" class="field-label">Steps</label>
-              <input id="bSteps" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="72" />
-            </div>
-            <div class="field">
-              <span class="field-label">Focal Point</span>
-              <button id="bResetFocusBtn" type="button" class="f-input" style="cursor:pointer; text-align:center; color:var(--green);">Center</button>
-            </div>
-          </div>
-
-          <div class="row">
-            <div class="seg-toggle" role="group" aria-label="Burst Direction">
-              <button type="button" class="seg-btn active" data-bdir="in">Zoom In</button>
-              <button type="button" class="seg-btn" data-bdir="out">Zoom Out</button>
-            </div>
-            <button id="bShootBtn" type="button" class="btn btn-primary">Shoot Burst</button>
-          </div>
-        </div>
-
-        <!-- MODE 3: SPIN (Natural Rotational Swirl Photo, Live vs GPU, full native res) -->
-        <div id="pane-spin" class="mode-pane">
-          <div class="grid-4">
-            <div class="field">
-              <label for="sEngine" class="field-label">Engine</label>
-              <select id="sEngine" class="f-select">
-                <option value="live" selected>Live (Multi-Frame)</option>
-                <option value="gpu">GPU (Single Frame)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="sFrames" class="field-label">Frames</label>
-              <input id="sFrames" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="24" />
-            </div>
-            <div class="field">
-              <label for="sAngle" class="field-label">Angle&deg;</label>
-              <input id="sAngle" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="25" />
-            </div>
-            <div id="sSecField" class="field">
-              <label for="sSec" class="field-label">Sec</label>
-              <input id="sSec" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="1.5" />
-            </div>
-          </div>
-
-          <div class="row">
-            <div class="seg-toggle" role="group" aria-label="Spin Direction">
-              <button type="button" class="seg-btn active" data-sdir="cw">CW &#8635;</button>
-              <button type="button" class="seg-btn" data-sdir="ccw">CCW &#8634;</button>
-            </div>
-            <button id="sResetPivotBtn" type="button" class="btn btn-ghost" style="padding:0 7px;">Center</button>
-            <button id="sShootBtn" type="button" class="btn btn-purple">Spin Capture</button>
-          </div>
-        </div>
-
-        <!-- MODE 4: STROBO (Stroboscopic Flash Photo, full native res) -->
-        <div id="pane-strobo" class="mode-pane">
-          <div class="grid-3">
-            <div class="field">
-              <label for="stShots" class="field-label">Shots</label>
-              <input id="stShots" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="5" />
-            </div>
-            <div class="field">
-              <label for="stGap" class="field-label">Interval (s)</label>
-              <input id="stGap" class="f-input auto-select" type="text" inputmode="decimal" autocomplete="off" value="0.4" />
-            </div>
-            <div class="field">
-              <label for="stBlend" class="field-label">Blend</label>
-              <select id="stBlend" class="f-select">
-                <option value="smart" selected>Smart Diff</option>
-                <option value="lighten">Lighten</option>
-                <option value="darken">Darken</option>
-              </select>
-            </div>
-          </div>
-
-          <div class="slider-row">
-            <span class="slider-label">Sens</span>
-            <input id="stSensSlider" type="range" min="10" max="60" step="1" value="30" aria-label="Strobo Sensitivity" />
-            <span id="stSensVal" class="slider-val">30</span>
-          </div>
-
-          <div class="row">
-            <span id="stBgBadge" class="bg-badge">No BG</span>
-            <button id="stSetBgBtn" type="button" class="btn btn-ghost" style="flex:1;">1. Set BG</button>
-            <button id="stShootBtn" type="button" class="btn btn-primary" style="flex:1.3;">2. Shoot</button>
-          </div>
-        </div>
-
-        <!-- MODE 5: ECHO (Video-Only Motion Trails, 720p default) -->
-        <div id="pane-echo" class="mode-pane">
-          <div class="slider-row">
-            <span class="slider-label">Trail</span>
-            <input id="eTrailSlider" type="range" min="0.50" max="0.96" step="0.01" value="0.88" aria-label="Echo Trail Strength" />
-            <span id="eTrailVal" class="slider-val">0.88</span>
-          </div>
-
-          <div class="row">
-            <select id="eOutRes" class="f-select" aria-label="Echo Output Resolution" style="max-width:96px;">
-              <option value="720p" selected>720p</option>
-              <option value="1080p">1080p</option>
-              <option value="max">Max</option>
-            </select>
-            <button id="eRecBtn" type="button" class="btn btn-rec">
-              <span class="dot">&#9679;</span><span class="rec-lbl">Rec Video</span>
-            </button>
-          </div>
-        </div>
-
-      </div>
-
-      <!-- Mode Strip (30px) + Collapse Toggle -->
-      <nav class="tab-bar" aria-label="Camera Modes">
-        <button type="button" class="mode-tab active" data-mode="zoom">Zoom</button>
-        <button type="button" class="mode-tab" data-mode="burst">Burst</button>
-        <button type="button" class="mode-tab" data-mode="spin">Spin</button>
-        <button type="button" class="mode-tab" data-mode="strobo">Strobo</button>
-        <button type="button" class="mode-tab" data-mode="echo">Echo</button>
-        <button id="collapseBtn" type="button" class="btn-collapse" aria-label="Collapse Controls">&#9662;</button>
-      </nav>
-    </section>
-  </div>
-
-  <!-- Fullscreen Full-Resolution Photo Preview Modal -->
-  <div id="previewModal" role="dialog" aria-modal="true" aria-label="Photo Preview">
-    <div class="preview-header">
-      <span id="previewTitle">Captured Photo</span>
-      <span id="previewResBadge" class="preview-badge">0x0 PNG</span>
-    </div>
-    <div class="preview-img-wrap">
-      <img id="previewImg" alt="Full-resolution captured photo" />
-    </div>
-    <div class="preview-actions">
-      <button id="previewCloseBtn" type="button" class="btn btn-ghost">Retake / Close</button>
-      <button id="previewSaveBtn" type="button" class="btn btn-primary">Save PNG</button>
-    </div>
-  </div>
-
-  <script>
-    (() => {
-      'use strict';
-
-      // =======================================================================
-      // 1. On-Screen Mobile Error Debugger
-      // =======================================================================
-      const errorBox = document.getElementById('errorBox');
-      const errorMessage = document.getElementById('errorMessage');
-      const errorCloseBtn = document.getElementById('errorCloseBtn');
-
-      const showDebugError = (msg) => {
-        errorMessage.textContent = String(msg);
-        errorBox.style.display = 'block';
-      };
-
-      errorCloseBtn.addEventListener('click', () => {
-        errorBox.style.display = 'none';
-      });
-
-      window.onerror = (message, source, lineno, colno) => {
-        showDebugError(`${message} (Line ${lineno}:${colno})`);
-        return false;
-      };
-
-      window.addEventListener('unhandledrejection', (event) => {
-        const reason = event && event.reason ? (event.reason.message || String(event.reason)) : 'Unhandled Promise Rejection';
-        showDebugError(reason);
-      });
-
-      // =======================================================================
-      // 2. DOM References
-      // =======================================================================
-      const sourceVideo = document.getElementById('sourceVideo');
-      const canvas = document.getElementById('viewfinderCanvas');
-      const ctx = canvas.getContext('2d', { alpha: false });
-
-      const focusReticle = document.getElementById('focusReticle');
-      const flashOverlay = document.getElementById('flashOverlay');
-      const statusReadout = document.getElementById('statusReadout');
-      const resBadge = document.getElementById('resBadge');
-      const lensSelect = document.getElementById('lensSelect');
-      const progressFill = document.getElementById('progressFill');
-      const progressPill = document.getElementById('progressPill');
-      const toastEl = document.getElementById('toast');
-
-      const modePanels = document.getElementById('modePanels');
-      const collapseBtn = document.getElementById('collapseBtn');
-      const modeTabs = document.querySelectorAll('.mode-tab');
-
-      // Zoom Mode
-      const zStart = document.getElementById('zStart');
-      const zEnd = document.getElementById('zEnd');
-      const zSec = document.getElementById('zSec');
-      const zOutRes = document.getElementById('zOutRes');
-      const zCurve = document.getElementById('zCurve');
-      const zAutoRec = document.getElementById('zAutoRec');
-      const zSlider = document.getElementById('zSlider');
-      const zPlayInBtn = document.getElementById('zPlayInBtn');
-      const zRevBtn = document.getElementById('zRevBtn');
-      const zStopBtn = document.getElementById('zStopBtn');
-      const zRecBtn = document.getElementById('zRecBtn');
-
-      // Burst Mode
-      const bStrength = document.getElementById('bStrength');
-      const bSteps = document.getElementById('bSteps');
-      const bResetFocusBtn = document.getElementById('bResetFocusBtn');
-      const bShootBtn = document.getElementById('bShootBtn');
-      const bDirBtns = document.querySelectorAll('[data-bdir]');
-
-      // Spin Mode
-      const sEngine = document.getElementById('sEngine');
-      const sFrames = document.getElementById('sFrames');
-      const sAngle = document.getElementById('sAngle');
-      const sSec = document.getElementById('sSec');
-      const sSecField = document.getElementById('sSecField');
-      const sResetPivotBtn = document.getElementById('sResetPivotBtn');
-      const sShootBtn = document.getElementById('sShootBtn');
-      const sDirBtns = document.querySelectorAll('[data-sdir]');
-
-      // Strobo Mode
-      const stShots = document.getElementById('stShots');
-      const stGap = document.getElementById('stGap');
-      const stBlend = document.getElementById('stBlend');
-      const stSensSlider = document.getElementById('stSensSlider');
-      const stSensVal = document.getElementById('stSensVal');
-      const stBgBadge = document.getElementById('stBgBadge');
-      const stSetBgBtn = document.getElementById('stSetBgBtn');
-      const stShootBtn = document.getElementById('stShootBtn');
-
-      // Echo Mode
-      const eTrailSlider = document.getElementById('eTrailSlider');
-      const eTrailVal = document.getElementById('eTrailVal');
-      const eOutRes = document.getElementById('eOutRes');
-      const eRecBtn = document.getElementById('eRecBtn');
-
-      // Preview Modal
-      const previewModal = document.getElementById('previewModal');
-      const previewTitle = document.getElementById('previewTitle');
-      const previewResBadge = document.getElementById('previewResBadge');
-      const previewImg = document.getElementById('previewImg');
-      const previewCloseBtn = document.getElementById('previewCloseBtn');
-      const previewSaveBtn = document.getElementById('previewSaveBtn');
-
-      // =======================================================================
-      // 3. Application State
-      // =======================================================================
-      let activeStream = null;
-      let activeTrack = null;
-      let currentMode = 'zoom';
-      let outResMode = '720p';
-      let isProcessing = false;
-      let losslessCeiling = 1.0;
-
-      // Zoom animation state
-      let currentZoom = 1.0;
-      let isAnimatingZoom = false;
-      let zoomAnimStartTs = 0;
-      let zoomAnimDurationMs = 4000;
-      let zoomAnimFrom = 1.0;
-      let zoomAnimTo = 3.0;
-      let autoStartedRec = false;
-
-      // Burst state (normalized focal point 0..1)
-      let burstDir = 'in';
-      let burstFocalX = 0.5;
-      let burstFocalY = 0.5;
-
-      // Spin state (normalized pivot point clamped 0.15..0.85)
-      let spinDir = 'cw';
-      let spinPivotX = 0.5;
-      let spinPivotY = 0.5;
-      let spinPreviewCanvas = null; // Live swirl preview during Live Multi-Frame Spin
-
-      let lastTapTime = 0;
-
-      // Strobo full-res background & small blurred reference
-      let stroboBgCanvas = null;
-      let stroboBgSmall = null;
-      let stroboSmallW = 0;
-      let stroboSmallH = 0;
-      let stroboPreviewCanvas = null;
-
-      // Echo feedback buffer
-      const echoCanvas = document.createElement('canvas');
-      const echoCtx = echoCanvas.getContext('2d', { alpha: false });
-      let echoInitialized = false;
-
-      // Recording state
-      let mediaRecorder = null;
-      let recordedChunks = [];
-      let isRecording = false;
-
-      // Preview download state
-      let lastCapturedBlobUrl = null;
-      let lastCapturedFilename = 'photo.png';
-
-      let toastTimer = null;
-
-      // =======================================================================
-      // 4. Utilities & Auto-Select Numeric Inputs
-      // =======================================================================
-      const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-
-      const parseNum = (el, fallback, min, max) => {
-        const val = parseFloat(String(el.value).replace(',', '.'));
-        if (Number.isNaN(val)) return fallback;
-        return clamp(val, min, max);
-      };
-
-      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-
-      const showToast = (msg) => {
-        toastEl.textContent = msg;
-        toastEl.classList.add('show');
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
-      };
-
-      const setProgress = (pct, label) => {
-        progressFill.style.width = `${clamp(pct, 0, 100).toFixed(1)}%`;
-        if (label) {
-          progressPill.textContent = label;
-          progressPill.style.display = 'block';
-        } else {
-          progressPill.style.display = 'none';
-        }
-      };
-
-      const triggerFlashPulse = () => {
-        flashOverlay.style.opacity = '0.35';
-        setTimeout(() => {
-          flashOverlay.style.opacity = '0';
-        }, 70);
-      };
-
-      const setupAutoSelectInputs = () => {
-        document.querySelectorAll('.auto-select').forEach((input) => {
-          const selectAll = () => {
-            try {
-              input.select();
-              if (typeof input.setSelectionRange === 'function') {
-                input.setSelectionRange(0, 999);
-              }
-            } catch (_) {
-              // Ignore unsupported selection calls
-            }
-          };
-          input.addEventListener('focus', () => setTimeout(selectAll, 0));
-          input.addEventListener('click', () => setTimeout(selectAll, 0));
-          input.addEventListener('mouseup', (e) => e.preventDefault());
-        });
-      };
-
-      const formatShortRes = (w, h) => {
-        const longSide = Math.max(w, h);
-        if (longSide >= 3800) return '4K';
-        if (longSide >= 2500) return '2.7K';
-        if (longSide >= 1900) return '1080p';
-        if (longSide >= 1200) return '720p';
-        return `${w}x${h}`;
-      };
-
-      // =======================================================================
-      // 5. Video Canvas Sizing & HUD Updates
-      // =======================================================================
-      const isPhotoMode = () => currentMode === 'burst' || currentMode === 'spin' || currentMode === 'strobo';
-
-      const updateCanvasResolution = () => {
-        const vw = sourceVideo.videoWidth;
-        const vh = sourceVideo.videoHeight;
-
-        if (!vw || !vh) {
-          canvas.width = 1280;
-          canvas.height = 720;
-          echoCanvas.width = 1280;
-          echoCanvas.height = 720;
-          echoInitialized = false;
-          losslessCeiling = 1.0;
-          updateHUD();
-          return;
-        }
-
-        const isPortrait = vh > vw;
-        const aspect = vw / vh;
-        let outW = vw;
-        let outH = vh;
-
-        if (outResMode === '720p') {
-          if (isPortrait) {
-            outW = Math.min(vw, 720);
-            outH = Math.round(outW / aspect);
-          } else {
-            outH = Math.min(vh, 720);
-            outW = Math.round(outH * aspect);
-          }
-        } else if (outResMode === '1080p') {
-          if (isPortrait) {
-            outW = Math.min(vw, 1080);
-            outH = Math.round(outW / aspect);
-          } else {
-            outH = Math.min(vh, 1080);
-            outW = Math.round(outH * aspect);
-          }
-        }
-
-        outW = Math.max(2, outW - (outW % 2));
-        outH = Math.max(2, outH - (outH % 2));
-
-        if (canvas.width !== outW || canvas.height !== outH) {
-          canvas.width = outW;
-          canvas.height = outH;
-          echoCanvas.width = outW;
-          echoCanvas.height = outH;
-          echoInitialized = false;
-        }
-
-        losslessCeiling = Math.max(1.0, vw / outW);
-        updateHUD();
-        updateReticlePosition();
-      };
-
-      const updateHUD = () => {
-        const vw = sourceVideo.videoWidth;
-        const vh = sourceVideo.videoHeight;
-        const inLabel = vw && vh ? formatShortRes(vw, vh) : '--';
-
-        if (isPhotoMode()) {
-          resBadge.textContent = `Photo: ${inLabel}${vw ? ` (${vw}x${vh})` : ''}`;
-          const labels = { burst: 'Burst', spin: 'Spin', strobo: 'Strobo' };
-          statusReadout.textContent = isProcessing ? `${labels[currentMode]}...` : labels[currentMode];
-          statusReadout.classList.remove('digital');
-        } else if (currentMode === 'echo') {
-          const outLabel = outResMode === 'max' ? inLabel : outResMode;
-          resBadge.textContent = `${inLabel}\u2192${outLabel} Video`;
-          statusReadout.textContent = `Echo ${parseFloat(eTrailSlider.value).toFixed(2)}`;
-          statusReadout.classList.remove('digital');
-        } else {
-          const outLabel = outResMode === 'max' ? inLabel : outResMode;
-          resBadge.textContent = `${inLabel}\u2192${outLabel} \u2264${losslessCeiling.toFixed(1)}x`;
-          statusReadout.textContent = `${currentZoom.toFixed(2)}x`;
-          zSlider.value = currentZoom.toFixed(2);
-          if (currentZoom <= losslessCeiling + 0.01) {
-            statusReadout.classList.remove('digital');
-          } else {
-            statusReadout.classList.add('digital');
-          }
-        }
-      };
-
-      // =======================================================================
-      // 6. Camera Initialization (Max 4K Input, Widest Hardware Baseline)
-      // =======================================================================
-      const stopActiveStream = () => {
-        if (activeStream) {
-          activeStream.getTracks().forEach((t) => t.stop());
-          activeStream = null;
-          activeTrack = null;
-        }
-      };
-
-      const populateRearLenses = async (selectedId) => {
-        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-        try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
+    .compare-stage {
+      posices = await navigator.mediaDevices.enumerateDevices();
           const videoInputs = devices.filter((d) => d.kind === 'videoinput');
           const rear = videoInputs.filter((d) => !/front|user|selfie/i.test(d.label));
           const list = rear.length ? rear : videoInputs;
