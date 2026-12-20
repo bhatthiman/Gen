@@ -1100,6 +1100,12 @@
     }
   </style>
 </head>
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js');
+  }
+</script>
+  
 <body>
   <div class="app-container">
     <div id="cdnErrorBanner" class="cdn-error-banner" role="alert"></div>
