@@ -9,7 +9,7 @@ const html = await readFile(path.join(root, 'index.html'), 'utf8');
 
 test('Tithi uses Sun-Moon elongation in 12-degree sectors', () => {
   assert.match(html, /const\s+elongation\s*=\s*mod360\s*\(\s*moonTrop\s*-\s*sunTrop\s*\)/);
-  assert.match(html, /tithiNum\s*=\s*Math\.floor\s*\(\s*elongation\s*\/\s*12\s*\)/);
+  assert.match(html, /const\\s+tithiFloat\\s*=\\s*elongation\\s*\\/\\s*12/);\n  assert.match(html, /const\\s+tithiNum\\s*=\\s*Math\\.floor\\s*\\(\\s*tithiFloat\\s*\\)/);
 });
 
 test('Tithi transition search uses the same 12-degree sector definition', () => {
