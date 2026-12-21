@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'Kalchakra');
 const html = await readFile(path.join(root, 'index.html'), 'utf8');
 
 test('Tithi uses Sun-Moon elongation in 12-degree sectors', () => {
