@@ -1,0 +1,31 @@
+name: KalaChakra tests
+
+on:
+  push:
+    paths:
+      - 'Kalchakra/**'
+      - '.github/workflows/kalchakra-tests.yml'
+  pull_request:
+    paths:
+      - 'Kalchakra/**'
+      - '.github/workflows/kalchakra-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Kalchakra
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run KalaChakra regression tests
+        run: node --test tests/*.test.mjs
