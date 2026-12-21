@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'Kalchakra');
 const read = (name) => readFile(path.join(root, name), 'utf8');
 
 test('standalone manifest and app-relative launch scope are preserved', async () => {
