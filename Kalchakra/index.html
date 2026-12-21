@@ -2101,6 +2101,7 @@
       }
 
       function fmtTimeLocal(ms) {
+        if (!Number.isFinite(ms)) return '--';
         const p = getShiftedParts(ms, state.tzOffsetHrs);
         const u = UI[state.lang];
         const ampm = p.hr >= 12 ? u.pm : u.am;
