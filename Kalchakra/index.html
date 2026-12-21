@@ -1953,8 +1953,11 @@
       const mod360 = d => ((d % 360) + 360) % 360;
       const msToJD = ms => ms / 86400000 + 2440587.5;
 
+      // Lahiri ayanamsha anchored to Swiss Ephemeris' standard Lahiri value at J2000.
+      // The linear precession rate is sufficient for this browser ephemeris and avoids
+      // the previous constant offset of about 14.5 arcseconds.
       function getLahiriAyanamsa(jd) {
-        return 23.853056 + (jd - 2451545.0) * (50.290966 / 3600 / 365.25);
+        return 23.857092353708822 + (jd - 2451545.0) * (50.290966 / 3600 / 365.25);
       }
 
       function getTropicalBodyLon(bodyName, dateObj) {
@@ -1994,17 +1997,24 @@
         const localMidnightUTC = new Date(Date.UTC(y, m, d, 0, 0, 0) - tzOffsetHrs * 3600000);
         const rise = Astronomy.SearchRiseSet('Sun', obs, +1, localMidnightUTC, 1);
         const set = Astronomy.SearchRiseSet('Sun', obs, -1, localMidnightUTC, 1);
-        const sunriseMs = rise ? rise.date.getTime() : localMidnightUTC.getTime() + 6.5 * 3600000;
-        const sunsetMs = set ? set.date.getTime() : localMidnightUTC.getTime() + 18.5 * 3600000;
-        return { sunriseMs, sunsetMs, solarNoonMs: (sunriseMs + sunsetMs) / 2 };
+        // Never invent sunrise/sunset times when the Sun does not cross the horizon.
+        const sunriseMs = rise ? rise.date.getTime() : NaN;
+        const sunsetMs = set ? set.date.getTime() : NaN;
+        const noon = Astronomy.SearchHourAngle('Sun', obs, 0, localMidnightUTC, 1);
+        const solarNoonMs = noon ? noon.time.date.getTime() :
+          (Number.isFinite(sunriseMs) && Number.isFinite(sunsetMs) ? (sunriseMs + sunsetMs) / 2 : NaN);
+        return { sunriseMs, sunsetMs, solarNoonMs };
       }
 
       function findTransitionTime(startMs, idxFn, maxHours) {
         let lo = startMs;
         let hi = startMs + maxHours * 3600000;
         const startIdx = idxFn(lo);
-        if (idxFn(hi) === startIdx) hi = startMs + maxHours * 1.6 * 3600000;
-        for (let i = 0; i < 16; i++) {
+        // If the index has not changed within the expected window, do not fabricate
+        // an end time by extending the bracket across possible later transitions.
+        if (idxFn(hi) === startIdx) return NaN;
+        // Refine the first boundary to better than one second.
+        for (let i = 0; i < 22; i++) {
           const mid = (lo + hi) / 2;
           if (idxFn(mid) === startIdx) lo = mid;
           else hi = mid;
@@ -2796,6 +2806,14 @@
       function renderMuhuratAndChoghadiya(todaySolar, nextSolar, vedicDayIdx) {
         const u = UI[state.lang], lang = state.lang;
         const sr = todaySolar.sunriseMs, ss = todaySolar.sunsetMs, nextSr = nextSolar.sunriseMs;
+        if (![sr, ss, nextSr, todaySolar.solarNoonMs].every(Number.isFinite)) {
+          ['sunriseVal', 'sunsetVal', 'abhijitVal', 'rahuKaalVal', 'yamagandaVal', 'gulikaVal'].forEach(id => {
+            document.getElementById(id).textContent = '--';
+          });
+          document.getElementById('dayChogList').textContent = '--';
+          document.getElementById('nightChogList').textContent = '--';
+          return;
+        }
         const dayDur = ss - sr, slotDay = dayDur / 8, nightDur = nextSr - ss, slotNight = nightDur / 8;
 
         const abhijitHalf = dayDur / 30;
@@ -2840,7 +2858,13 @@
         if (typeof Astronomy === 'undefined') return;
         const dVal = document.getElementById('birthDateInput').value;
         const tVal = document.getElementById('birthTimeInput').value || '12:00';
-        const dt = dVal ? new Date(`${dVal}T${tVal}`) : new Date(state.simTimeMs);
+        // Date/time inputs represent local wall time at the selected city, not the
+        // phone's timezone. Convert using the selected location's UTC offset.
+        const dt = dVal ? (() => {
+          const [year, month, day] = dVal.split('-').map(Number);
+          const [hour, minute] = tVal.split(':').map(Number);
+          return new Date(Date.UTC(year, month - 1, day, hour, minute) - state.tzOffsetHrs * 3600000);
+        })() : new Date(state.simTimeMs);
         if (isNaN(dt.getTime())) return;
 
         const b = computeFullAstro(dt.getTime());
